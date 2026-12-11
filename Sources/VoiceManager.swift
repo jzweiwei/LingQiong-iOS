@@ -26,6 +26,8 @@ struct TTSConfig: Sendable {
     let onlineModel: String
     let onlineVoice: String
     let onlineSpeed: Double
+    let onlineProtocol: OnlineTTSProtocol
+    let onlineStyleInstruction: String
 }
 
 /// On-device offline speech recognition + 3-engine streaming TTS (Kokoro Neural / Online Compatible / System Offline).
@@ -65,7 +67,9 @@ final class VoiceManager: NSObject, ObservableObject {
         onlineAPIKey: "",
         onlineModel: "gpt-4o-mini-tts",
         onlineVoice: "nova",
-        onlineSpeed: 1.0
+        onlineSpeed: 1.0,
+        onlineProtocol: .auto,
+        onlineStyleInstruction: ""
     )
     private var fellBackThisTurn = false
     private var speechGenerationID = 0
@@ -153,7 +157,9 @@ final class VoiceManager: NSObject, ObservableObject {
             onlineAPIKey: settings.effectiveTTSAPIKey,
             onlineModel: settings.ttsModel,
             onlineVoice: settings.ttsVoiceName,
-            onlineSpeed: settings.ttsOnlineSpeed
+            onlineSpeed: settings.ttsOnlineSpeed,
+            onlineProtocol: settings.ttsProtocol,
+            onlineStyleInstruction: settings.ttsStyleInstruction
         )
     }
 
@@ -163,7 +169,9 @@ final class VoiceManager: NSObject, ObservableObject {
         apiKey: String,
         model: String,
         voice: String,
-        speed: Double
+        speed: Double,
+        protocolMode: OnlineTTSProtocol,
+        styleInstruction: String
     ) async -> String {
         stopSpeaking()
         configurePlaybackSession()
@@ -175,7 +183,9 @@ final class VoiceManager: NSObject, ObservableObject {
                 model: model,
                 voice: voice,
                 input: sample,
-                speed: speed
+                speed: speed,
+                protocolMode: protocolMode,
+                styleInstruction: styleInstruction
             )
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
@@ -626,7 +636,9 @@ final class VoiceManager: NSObject, ObservableObject {
                     model: cfg.onlineModel,
                     voice: cfg.onlineVoice,
                     input: text,
-                    speed: cfg.onlineSpeed
+                    speed: cfg.onlineSpeed,
+                    protocolMode: cfg.onlineProtocol,
+                    styleInstruction: cfg.onlineStyleInstruction
                 )
                 await MainActor.run {
                     guard let self, self.speechGenerationID == genID else { return }

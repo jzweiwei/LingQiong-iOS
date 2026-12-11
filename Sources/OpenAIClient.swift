@@ -230,15 +230,73 @@ struct OpenAIClient: Sendable {
         model: String,
         voice: String,
         input: String,
-        speed: Double
+        speed: Double,
+        protocolMode: OnlineTTSProtocol = .auto,
+        styleInstruction: String = ""
     ) async throws -> Data {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw OpenAIClientError.missingAPIKey }
+
+        let lowerURL = baseURL.lowercased()
+        let lowerModel = model.lowercased()
+        let preferChatAudio: Bool
+        switch protocolMode {
+        case .chatAudio:
+            preferChatAudio = true
+        case .standardSpeech:
+            preferChatAudio = false
+        case .auto:
+            preferChatAudio = lowerURL.contains("xiaomimimo")
+                || lowerModel.contains("mimo")
+                || lowerModel.contains("audio-preview")
+        }
+
+        if preferChatAudio {
+            return try await synthesizeViaChatAudio(
+                baseURL: baseURL,
+                apiKey: key,
+                model: model,
+                voice: voice,
+                input: input,
+                styleInstruction: styleInstruction
+            )
+        }
+
+        do {
+            return try await synthesizeViaAudioSpeech(
+                baseURL: baseURL,
+                apiKey: key,
+                model: model,
+                voice: voice,
+                input: input,
+                speed: speed
+            )
+        } catch OpenAIClientError.httpError(404, _) where protocolMode == .auto {
+            // Auto-fallback to /chat/completions audio protocol when /audio/speech returns 404
+            return try await synthesizeViaChatAudio(
+                baseURL: baseURL,
+                apiKey: key,
+                model: model,
+                voice: voice,
+                input: input,
+                styleInstruction: styleInstruction
+            )
+        }
+    }
+
+    private static func synthesizeViaAudioSpeech(
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        voice: String,
+        input: String,
+        speed: Double
+    ) async throws -> Data {
         let url = try endpointURL(baseURL: baseURL, path: "/audio/speech")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.timeoutInterval = 25
-        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let payload: [String: Any] = [
@@ -258,5 +316,57 @@ struct OpenAIClient: Sendable {
             throw OpenAIClientError.httpError(500, "TTS returned empty audio")
         }
         return data
+    }
+
+    /// Xiaomi MiMo TTS & OpenAI Chat-Audio protocol: POST /v1/chat/completions with `audio: { voice, format }`.
+    private static func synthesizeViaChatAudio(
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        voice: String,
+        input: String,
+        styleInstruction: String
+    ) async throws -> Data {
+        let url = try endpointURL(baseURL: baseURL, path: "/chat/completions")
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 35
+        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        var messages: [[String: Any]] = []
+        let style = styleInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !style.isEmpty {
+            messages.append(["role": "user", "content": style])
+        }
+        messages.append(["role": "assistant", "content": input])
+
+        let effectiveVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "mimo_default" : voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload: [String: Any] = [
+            "model": model.isEmpty ? "mimo-v2.5-tts" : model,
+            "messages": messages,
+            "audio": [
+                "voice": effectiveVoice,
+                "format": "wav",
+            ],
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw OpenAIClientError.httpError(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+        }
+
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = obj["choices"] as? [[String: Any]],
+              let message = choices.first?["message"] as? [String: Any],
+              let audio = message["audio"] as? [String: Any],
+              let b64 = audio["data"] as? String,
+              let decoded = Data(base64Encoded: b64, options: .ignoreUnknownCharacters),
+              !decoded.isEmpty else {
+            let preview = String(data: data.prefix(220), encoding: .utf8) ?? "non-UTF8"
+            throw OpenAIClientError.httpError(500, "未在响应中找到 audio.data Base64 音频: \(preview)")
+        }
+        return decoded
     }
 }

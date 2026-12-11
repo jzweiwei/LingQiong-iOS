@@ -4,6 +4,16 @@
 
 ---
 
+## [v1.4.1] - 2026-12-11
+
+### 新增与修复
+* **原生兼容小米 MiMo TTS 与 Chat-Completions Audio 协议**（`OpenAIClient.swift` / `SettingsView.swift`）：
+  * 修复小米 MiMo TTS（如 `mimo-v2.5-tts` / `mimo-v2-tts`）调用 `/v1/audio/speech` 返回 **HTTP 404** 的问题；
+  * 新增 **「自动识别 / 标准 `/audio/speech` / 小米 MiMo Chat Audio」** 协议选项，遇到 `xiaomimimo` 端点、`mimo` 模型或 `/audio/speech` 返回 404 时，自动切换为 `POST /v1/chat/completions` + `audio: { voice, format: "wav" }` 并解码 `choices[0].message.audio.data` Base64 音频播放；
+  * 内置小米 MiMo 官方音色预设菜单（`mimo_default`、`茉莉`、`冰糖`、`苏打`、`白桦`、`Mia`、`Chloe`、`Milo`、`Dean`）与可选「语气风格指令」输入框，点选 MiMo 模型时自动把默认的 `nova` 切换为 `茉莉`。
+
+---
+
 ## [v1.4.0] - 2026-12-11
 
 ### 新增

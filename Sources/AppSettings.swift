@@ -37,6 +37,21 @@ enum VoiceTTSProvider: String, CaseIterable, Identifiable {
     }
 }
 
+enum OnlineTTSProtocol: String, CaseIterable, Identifiable {
+    case auto = "auto"
+    case standardSpeech = "speech"
+    case chatAudio = "chat_audio"
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .auto: return "自动识别 (推荐)"
+        case .standardSpeech: return "标准 /audio/speech"
+        case .chatAudio: return "小米 MiMo / Chat Audio"
+        }
+    }
+}
+
 struct PromptPreset: Identifiable, Hashable {
     let id: String
     let title: String
@@ -155,6 +170,16 @@ final class AppSettings: ObservableObject {
     @Published var ttsOnlineSpeed: Double {
         didSet { defaults.set(ttsOnlineSpeed, forKey: "pq.ttsOnlineSpeed") }
     }
+    @Published var ttsProtocolRaw: String {
+        didSet { defaults.set(ttsProtocolRaw, forKey: "pq.ttsProtocol") }
+    }
+    var ttsProtocol: OnlineTTSProtocol {
+        get { OnlineTTSProtocol(rawValue: ttsProtocolRaw) ?? .auto }
+        set { ttsProtocolRaw = newValue.rawValue }
+    }
+    @Published var ttsStyleInstruction: String {
+        didSet { defaults.set(ttsStyleInstruction, forKey: "pq.ttsStyleInstruction") }
+    }
 
     // Cloud OpenAI-compatible API params
     @Published var cloudBaseURL: String {
@@ -201,6 +226,7 @@ final class AppSettings: ObservableObject {
     static let cloudImageSizeChoices = ["1024x1024", "1024x1536", "1536x1024", "1792x1024", "1024x1792"]
 
     static let onlineTTSVoicePresets = ["nova", "shimmer", "alloy", "coral", "sage", "echo", "onyx", "fable", "ash"]
+    static let xiaomiMiMoVoicePresets = ["mimo_default", "茉莉", "冰糖", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean"]
 
     var effectiveTTSBaseURL: String {
         let own = ttsBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,6 +269,8 @@ final class AppSettings: ObservableObject {
         self.ttsModel = d.string(forKey: "pq.ttsModel") ?? "gpt-4o-mini-tts"
         self.ttsVoiceName = d.string(forKey: "pq.ttsVoiceName") ?? "nova"
         self.ttsOnlineSpeed = d.object(forKey: "pq.ttsOnlineSpeed") as? Double ?? 1.0
+        self.ttsProtocolRaw = d.string(forKey: "pq.ttsProtocol") ?? OnlineTTSProtocol.auto.rawValue
+        self.ttsStyleInstruction = d.string(forKey: "pq.ttsStyleInstruction") ?? ""
 
         self.cloudBaseURL = d.string(forKey: "pq.cloudBaseURL") ?? "https://api.openai.com/v1"
         self.cloudAPIKey = d.string(forKey: "pq.cloudAPIKey") ?? ""

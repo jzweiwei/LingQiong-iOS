@@ -199,6 +199,10 @@ struct SettingsTabView: View {
                 ) { picked in
                     draftTTSModel = picked
                     settings.ttsModel = picked
+                    if picked.lowercased().contains("mimo") && AppSettings.onlineTTSVoicePresets.contains(draftTTSVoice) {
+                        draftTTSVoice = "茉莉"
+                        settings.ttsVoiceName = "茉莉"
+                    }
                     ttsStatusNote = "已自动填入 TTS 模型: \(picked)"
                 }
                 .preferredColorScheme(settings.appearanceMode.colorScheme)
@@ -658,16 +662,36 @@ struct SettingsTabView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Menu("常用预设 ▾") {
+                Menu("小米 MiMo 音色 ▾") {
+                    ForEach(AppSettings.xiaomiMiMoVoicePresets, id: \.self) { preset in
+                        Button(preset) { draftTTSVoice = preset }
+                    }
+                }
+                .font(.caption)
+
+                Menu("通用预设 ▾") {
                     ForEach(AppSettings.onlineTTSVoicePresets, id: \.self) { preset in
                         Button(preset) { draftTTSVoice = preset }
                     }
                 }
                 .font(.caption)
             }
-            TextField("输入端点支持的音色名，如 nova / alex", text: $draftTTSVoice)
+            TextField("如 茉莉 / 冰糖 / mimo_default / nova", text: $draftTTSVoice)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+        }
+
+        Picker("接口协议", selection: $settings.ttsProtocolRaw) {
+            ForEach(OnlineTTSProtocol.allCases) { proto in
+                Text(proto.label).tag(proto.rawValue)
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 4) {
+            Text("语气风格指令（可选 · 小米 MiMo 支持）")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField("例如：请用温柔自然的语调朗读", text: $settings.ttsStyleInstruction)
         }
 
         VStack(alignment: .leading) {
@@ -695,13 +719,17 @@ struct SettingsTabView: View {
                 let model = settings.ttsModel
                 let voice = settings.ttsVoiceName
                 let spd = settings.ttsOnlineSpeed
+                let proto = settings.ttsProtocol
+                let style = settings.ttsStyleInstruction
                 Task {
                     let msg = await voiceManager.previewOnlineTTS(
                         baseURL: url,
                         apiKey: key,
                         model: model,
                         voice: voice,
-                        speed: spd
+                        speed: spd,
+                        protocolMode: proto,
+                        styleInstruction: style
                     )
                     ttsStatusNote = msg
                     testingOnlineTTS = false
