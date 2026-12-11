@@ -417,7 +417,7 @@ final class HFModelDownloader: ObservableObject {
                 }
             } catch {
                 if Self.isNetworkOrTLSError(error) {
-                    self.fetchError = "TLS / 网络连接失败：国内 5G/Wi-Fi 请开启「使用国内镜像 (hf-mirror.com)」；若已开启代理可尝试切换镜像开关后重试。（原始错误：\(error.localizedDescription)）"
+                    self.fetchError = "连接失败，请在「下载线路」切换国内镜像或国外直连后重试（\(error.localizedDescription)）"
                 } else {
                     self.fetchError = error.localizedDescription
                 }

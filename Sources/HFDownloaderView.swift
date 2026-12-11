@@ -145,7 +145,7 @@ struct HFDownloaderSectionView: View {
                         Text(err)
                             .font(.caption)
                             .foregroundStyle(.red)
-                        Button(downloader.useMirror ? "切换至官方直连 (huggingface.co) 重试" : "切换至国内镜像 (hf-mirror.com) 重试") {
+                        Button(downloader.useMirror ? "切换至国外直连 (huggingface.co) 重试" : "切换至国内镜像 (hf-mirror.com) 重试") {
                             downloader.useMirror.toggle()
                             downloader.fetchRepo()
                         }
@@ -156,8 +156,8 @@ struct HFDownloaderSectionView: View {
                 }
 
                 DisclosureGroup(isExpanded: $showAdvancedConfig) {
-                    Picker("连接源（失败自动容灾切换）", selection: $downloader.useMirror) {
-                        Text("官方直连 (huggingface.co · 小火箭推荐)").tag(false)
+                    Picker("下载线路", selection: $downloader.useMirror) {
+                        Text("国外直连 (huggingface.co)").tag(false)
                         Text("国内镜像 (hf-mirror.com)").tag(true)
                     }
                     .font(.caption)
@@ -171,10 +171,10 @@ struct HFDownloaderSectionView: View {
                         .font(.caption)
                 } label: {
                     HStack {
-                        Text("连接源与高级设置")
+                        Text("下载线路与高级设置")
                             .font(.caption.weight(.medium))
                         Spacer()
-                        Text("\(downloader.useMirror ? "镜像" : "直连") · \(downloader.threadCount) 线程")
+                        Text("\(downloader.useMirror ? "国内镜像" : "国外直连") · \(downloader.threadCount) 线程")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }

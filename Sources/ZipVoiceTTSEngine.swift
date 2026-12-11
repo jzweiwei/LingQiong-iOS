@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMedia
 import Foundation
 import SherpaOnnx
 import Speech
@@ -205,7 +206,7 @@ final class ZipVoiceTTSManager: ObservableObject {
             } catch is CancellationError {
                 self.downloadStatus = "已取消下载"
             } catch {
-                self.downloadStatus = "下载失败: \(error.localizedDescription)（开启小火箭推荐直连 GitHub，未开代理可勾选镜像）"
+                self.downloadStatus = "下载失败: \(error.localizedDescription)（可切换直连 / 镜像源重试）"
             }
             self.isDownloading = false
             self.downloadTask = nil
@@ -270,13 +271,11 @@ final class ZipVoiceTTSManager: ObservableObject {
         }
     }
 
-    func importReferenceAudio(from sourceURL: URL, name: String, referenceText: String) throws -> ZipVoiceProfile {
-        let accessed = sourceURL.startAccessingSecurityScopedResource()
-        defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }
-
+    func saveNormalizedWAVProfile(from tempWAVURL: URL, duration: Double, name: String, referenceText: String) throws -> ZipVoiceProfile {
         let filename = "voice_\(UUID().uuidString).wav"
         let destURL = Self.voicesDirectory.appendingPathComponent(filename)
-        let duration = try Self.convertTo24kMonoWAV(from: sourceURL, to: destURL, maxSeconds: 12.0)
+        try? FileManager.default.removeItem(at: destURL)
+        try FileManager.default.moveItem(at: tempWAVURL, to: destURL)
 
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let profile = ZipVoiceProfile(
@@ -508,65 +507,109 @@ final class ZipVoiceTTSManager: ObservableObject {
         return wavData
     }
 
-    // MARK: - Audio Resampling & WAV Helpers
+    // MARK: - Universal Audio/Video -> 24kHz Mono PCM16 WAV Converter (AVAssetReader)
 
-    nonisolated static func convertTo24kMonoWAV(from sourceURL: URL, to destURL: URL, maxSeconds: Double = 12.0) throws -> Double {
-        let inputFile = try AVAudioFile(forReading: sourceURL)
-        let inputFormat = inputFile.processingFormat
-        guard let targetFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 24000,
-            channels: 1,
-            interleaved: false
-        ) else {
-            throw NSError(domain: "ZipVoice", code: -10, userInfo: [NSLocalizedDescriptionKey: "无法创建 24kHz 音频格式"])
+    /// Decodes any iOS-supported audio or video file (.wav, .m4a, .mp3, .aac, .caf, .flac, .mp4, .mov)
+    /// into a clean 24 kHz mono 16-bit PCM WAV capped to `maxSeconds`.
+    nonisolated static func convertTo24kMonoWAV(from sourceURL: URL, to destURL: URL, maxSeconds: Double = 12.0) async throws -> Double {
+        // Copy into a local temp file first so iCloud / third-party File Providers work reliably
+        let ext = sourceURL.pathExtension.isEmpty ? "m4a" : sourceURL.pathExtension
+        let localCopy = FileManager.default.temporaryDirectory.appendingPathComponent("zv_in_\(UUID().uuidString).\(ext)")
+        try? FileManager.default.removeItem(at: localCopy)
+        try FileManager.default.copyItem(at: sourceURL, to: localCopy)
+        defer { try? FileManager.default.removeItem(at: localCopy) }
+
+        let asset = AVURLAsset(url: localCopy)
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        guard let audioTrack = tracks.first else {
+            throw NSError(domain: "ZipVoice", code: -10, userInfo: [NSLocalizedDescriptionKey: "所选文件不包含有效音轨"])
         }
 
-        let maxInputFrames = AVAudioFramePosition(min(Double(inputFile.length), inputFormat.sampleRate * maxSeconds))
-        let totalInputFrames = AVAudioFrameCount(max(0, maxInputFrames))
-        guard totalInputFrames > 0,
-              let inputBuffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: totalInputFrames) else {
-            throw NSError(domain: "ZipVoice", code: -11, userInfo: [NSLocalizedDescriptionKey: "音频文件为空或损坏"])
+        let reader = try AVAssetReader(asset: asset)
+        let outputSettings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatLinearPCM),
+            AVSampleRateKey: 24000.0,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+        let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: outputSettings)
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else {
+            throw NSError(domain: "ZipVoice", code: -11, userInfo: [NSLocalizedDescriptionKey: "无法解码该音频格式"])
         }
-        try inputFile.read(into: inputBuffer, frameCount: totalInputFrames)
+        reader.add(output)
+        guard reader.startReading() else {
+            throw reader.error ?? NSError(domain: "ZipVoice", code: -12, userInfo: [NSLocalizedDescriptionKey: "读取音频轨道失败"])
+        }
 
-        let samples: [Float]
-        if inputFormat.sampleRate == 24000 && inputFormat.channelCount == 1 && inputFormat.commonFormat == .pcmFormatFloat32,
-           let ch = inputBuffer.floatChannelData?[0] {
-            samples = Array(UnsafeBufferPointer(start: ch, count: Int(inputBuffer.frameLength)))
-        } else {
-            guard let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
-                throw NSError(domain: "ZipVoice", code: -12, userInfo: [NSLocalizedDescriptionKey: "无法初始化音频重采样器"])
-            }
-            let ratio = targetFormat.sampleRate / inputFormat.sampleRate
-            let outCapacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * ratio)) + 1024
-            guard let outBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outCapacity) else {
-                throw NSError(domain: "ZipVoice", code: -13, userInfo: [NSLocalizedDescriptionKey: "无法分配音频缓冲区"])
-            }
+        let maxBytes = Int(24000.0 * maxSeconds) * 2 // 16-bit mono = 2 bytes/sample
+        var pcmBytes = Data()
+        pcmBytes.reserveCapacity(min(maxBytes, 24000 * 6 * 2))
 
-            var provided = false
-            var convError: NSError?
-            let status = converter.convert(to: outBuffer, error: &convError) { _, outStatus in
-                if provided {
-                    outStatus.pointee = .endOfStream
-                    return nil
+        while reader.status == .reading && pcmBytes.count < maxBytes {
+            guard let sampleBuffer = output.copyNextSampleBuffer() else { break }
+            if let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) {
+                var length = 0
+                var dataPointer: UnsafeMutablePointer<Int8>?
+                if CMBlockBufferGetDataPointer(blockBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer) == kCMBlockBufferNoErr,
+                   let ptr = dataPointer,
+                   length > 0 {
+                    let take = min(length, maxBytes - pcmBytes.count)
+                    pcmBytes.append(UnsafeBufferPointer(start: ptr, count: take))
                 }
-                provided = true
-                outStatus.pointee = .haveData
-                return inputBuffer
             }
-            if status == .error, let convError {
-                throw convError
-            }
-            guard let ch = outBuffer.floatChannelData?[0], outBuffer.frameLength > 0 else {
-                throw NSError(domain: "ZipVoice", code: -14, userInfo: [NSLocalizedDescriptionKey: "音频重采样结果为空"])
-            }
-            samples = Array(UnsafeBufferPointer(start: ch, count: Int(outBuffer.frameLength)))
+            CMSampleBufferInvalidate(sampleBuffer)
         }
 
-        let wavData = encodeWAV(samples: samples, sampleRate: 24000)
-        try wavData.write(to: destURL, options: .atomic)
-        return Double(samples.count) / 24000.0
+        if reader.status == .reading {
+            reader.cancelReading()
+        }
+
+        guard !pcmBytes.isEmpty else {
+            throw NSError(domain: "ZipVoice", code: -13, userInfo: [NSLocalizedDescriptionKey: "解码后的音频为空，请换一个清晰的语音文件"])
+        }
+
+        let wav = wrapPCM16AsWAV(pcmData: pcmBytes, sampleRate: 24000)
+        try wav.write(to: destURL, options: .atomic)
+        let sampleCount = pcmBytes.count / 2
+        return Double(sampleCount) / 24000.0
+    }
+
+    nonisolated private static func wrapPCM16AsWAV(pcmData: Data, sampleRate: Int) -> Data {
+        let numChannels: UInt16 = 1
+        let bitsPerSample: UInt16 = 16
+        let byteRate = UInt32(sampleRate) * UInt32(numChannels) * UInt32(bitsPerSample / 8)
+        let blockAlign = numChannels * (bitsPerSample / 8)
+        let dataSize = UInt32(pcmData.count)
+        let chunkSize = 36 + dataSize
+
+        var data = Data(capacity: 44 + pcmData.count)
+        data.append(contentsOf: "RIFF".utf8)
+        var cs = chunkSize.littleEndian
+        data.append(Data(bytes: &cs, count: 4))
+        data.append(contentsOf: "WAVEfmt ".utf8)
+        var fmtSize = UInt32(16).littleEndian
+        data.append(Data(bytes: &fmtSize, count: 4))
+        var audioFormat = UInt16(1).littleEndian
+        data.append(Data(bytes: &audioFormat, count: 2))
+        var ch = numChannels.littleEndian
+        data.append(Data(bytes: &ch, count: 2))
+        var sr = UInt32(sampleRate).littleEndian
+        data.append(Data(bytes: &sr, count: 4))
+        var br = byteRate.littleEndian
+        data.append(Data(bytes: &br, count: 4))
+        var ba = blockAlign.littleEndian
+        data.append(Data(bytes: &ba, count: 2))
+        var bps = bitsPerSample.littleEndian
+        data.append(Data(bytes: &bps, count: 2))
+        data.append(contentsOf: "data".utf8)
+        var ds = dataSize.littleEndian
+        data.append(Data(bytes: &ds, count: 4))
+        data.append(pcmData)
+        return data
     }
 
     nonisolated private static func readFloatSamples(fromWAV url: URL) throws -> ([Float], Int) {
