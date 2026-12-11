@@ -250,7 +250,8 @@ final class ChatViewModel: ObservableObject {
         return voiceManager.makeConfig(
             from: settings,
             onlineVoiceOverride: card?.preferredOnlineVoice,
-            kokoroSpeakerOverride: card?.preferredKokoroSpeakerID
+            kokoroSpeakerOverride: card?.preferredKokoroSpeakerID,
+            zipVoiceProfileOverride: card?.preferredZipVoiceProfileID
         )
     }
 

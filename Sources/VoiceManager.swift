@@ -20,6 +20,9 @@ struct TTSConfig: Sendable {
     let offlineRate: Float
     let kokoroSpeakerID: Int
     let kokoroSpeed: Float
+    let zipVoiceProfileID: String
+    let zipVoiceSpeed: Float
+    let zipVoiceNumSteps: Int
     let autoFallbackOffline: Bool
     let onlineBaseURL: String
     let onlineAPIKey: String
@@ -40,6 +43,7 @@ final class VoiceManager: NSObject, ObservableObject {
     @Published var activeTTSBadge: String = ""
 
     weak var kokoroManager: KokoroTTSManager?
+    weak var zipVoiceManager: ZipVoiceTTSManager?
 
     var onTranscriptFinalized: ((String) -> Void)?
     var onFinishedSpeakingAll: (() -> Void)?
@@ -63,11 +67,14 @@ final class VoiceManager: NSObject, ObservableObject {
         offlineRate: 0.52,
         kokoroSpeakerID: 3,
         kokoroSpeed: 1.05,
+        zipVoiceProfileID: "",
+        zipVoiceSpeed: 1.0,
+        zipVoiceNumSteps: 4,
         autoFallbackOffline: true,
         onlineBaseURL: "",
         onlineAPIKey: "",
-        onlineModel: "gpt-4o-mini-tts",
-        onlineVoice: "nova",
+        onlineModel: "",
+        onlineVoice: "",
         onlineSpeed: 1.0,
         onlineProtocol: .auto,
         onlineStyleInstruction: ""
@@ -149,15 +156,20 @@ final class VoiceManager: NSObject, ObservableObject {
     func makeConfig(
         from settings: AppSettings,
         onlineVoiceOverride: String? = nil,
-        kokoroSpeakerOverride: Int? = nil
+        kokoroSpeakerOverride: Int? = nil,
+        zipVoiceProfileOverride: String? = nil
     ) -> TTSConfig {
         let overrideVoice = onlineVoiceOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let overrideZip = zipVoiceProfileOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return TTSConfig(
             provider: settings.ttsProvider,
             offlineVoiceIdentifier: settings.offlineVoiceIdentifier,
             offlineRate: settings.voiceRate,
             kokoroSpeakerID: kokoroSpeakerOverride ?? settings.kokoroSpeakerID,
             kokoroSpeed: settings.kokoroSpeed,
+            zipVoiceProfileID: overrideZip.isEmpty ? settings.zipVoiceProfileID : overrideZip,
+            zipVoiceSpeed: settings.zipVoiceSpeed,
+            zipVoiceNumSteps: settings.zipVoiceNumSteps,
             autoFallbackOffline: settings.ttsAutoFallbackOffline,
             onlineBaseURL: settings.effectiveTTSBaseURL,
             onlineAPIKey: settings.effectiveTTSAPIKey,
@@ -241,6 +253,32 @@ final class VoiceManager: NSObject, ObservableObject {
         }
     }
 
+    /// Direct offline ZipVoice zero-shot cloning preview.
+    func previewZipVoiceTTS(profile: ZipVoiceProfile, speed: Float, numSteps: Int) async -> String {
+        stopSpeaking()
+        guard let zip = zipVoiceManager, zip.isInstalled else {
+            return "❌ 请先下载 ZipVoice 离线克隆模型包 (~162 MB)"
+        }
+        configurePlaybackSession()
+        let sample = "你好，这是灵穹的离线音色克隆试听。飞行模式下也能用你喜欢的声音陪你聊天。"
+        do {
+            let start = Date()
+            let wav = try await zip.synthesizeWAV(text: sample, profile: profile, speed: speed, numSteps: numSteps)
+            let elapsed = Date().timeIntervalSince(start)
+            let player = try AVAudioPlayer(data: wav)
+            player.delegate = self
+            player.prepareToPlay()
+            self.audioPlayer = player
+            self.playingAudioSlot = true
+            self.isSpeaking = true
+            self.activeTTSBadge = "克隆: \(profile.name)"
+            player.play()
+            return String(format: "✅ 克隆音色「%@」试听中（CPU 离线合成 %.2fs）", profile.name, elapsed)
+        } catch {
+            return "❌ ZipVoice 克隆试听失败: \(error.localizedDescription)"
+        }
+    }
+
     /// Direct Apple system offline TTS preview.
     func previewSystemOfflineTTS(voiceID: String, rate: Float) {
         let cfg = TTSConfig(
@@ -249,6 +287,9 @@ final class VoiceManager: NSObject, ObservableObject {
             offlineRate: rate,
             kokoroSpeakerID: 3,
             kokoroSpeed: 1.0,
+            zipVoiceProfileID: "",
+            zipVoiceSpeed: 1.0,
+            zipVoiceNumSteps: 4,
             autoFallbackOffline: true,
             onlineBaseURL: "",
             onlineAPIKey: "",
@@ -459,6 +500,13 @@ final class VoiceManager: NSObject, ObservableObject {
         streamFinished = false
 
         switch config.provider {
+        case .localZipVoice:
+            if zipVoiceManager?.isInstalled == true,
+               let prof = zipVoiceManager?.profile(for: config.zipVoiceProfileID) {
+                activeTTSBadge = "克隆: \(prof.name)"
+            } else {
+                activeTTSBadge = "系统离线 (未装 ZipVoice)"
+            }
         case .localKokoro:
             if kokoroManager?.isInstalled == true {
                 activeTTSBadge = "Kokoro 离线"
@@ -591,6 +639,17 @@ final class VoiceManager: NSObject, ObservableObject {
         guard !cleaned.isEmpty else { return }
 
         switch activeConfig.provider {
+        case .localZipVoice:
+            if zipVoiceManager?.isInstalled == true,
+               let profile = zipVoiceManager?.profile(for: activeConfig.zipVoiceProfileID),
+               !profile.referenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                enqueueZipVoiceTTS(cleaned, profile: profile)
+            } else if kokoroManager?.isInstalled == true {
+                enqueueKokoroTTS(cleaned)
+            } else {
+                enqueueSystemOfflineTTS(cleaned)
+            }
+
         case .localKokoro:
             if kokoroManager?.isInstalled == true {
                 enqueueKokoroTTS(cleaned)
@@ -612,12 +671,50 @@ final class VoiceManager: NSObject, ObservableObject {
     }
 
     private func enqueueOfflineFallback(_ cleaned: String) {
-        if kokoroManager?.isInstalled == true {
+        if zipVoiceManager?.isInstalled == true,
+           let prof = zipVoiceManager?.profile(for: activeConfig.zipVoiceProfileID),
+           !prof.referenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            activeTTSBadge = "ZipVoice (离线回落)"
+            enqueueZipVoiceTTS(cleaned, profile: prof)
+        } else if kokoroManager?.isInstalled == true {
             activeTTSBadge = "Kokoro (离线回落)"
             enqueueKokoroTTS(cleaned)
         } else {
             activeTTSBadge = "系统离线 (回落)"
             enqueueSystemOfflineTTS(cleaned)
+        }
+    }
+
+    private func enqueueZipVoiceTTS(_ text: String, profile: ZipVoiceProfile) {
+        guard let zip = zipVoiceManager else {
+            enqueueSystemOfflineTTS(text)
+            return
+        }
+        let genID = speechGenerationID
+        let spd = activeConfig.zipVoiceSpeed
+        let steps = activeConfig.zipVoiceNumSteps
+        let slot = AudioSlot(sentence: text)
+        audioQueue.append(slot)
+        isSpeaking = true
+
+        slot.task = Task { [weak self] in
+            do {
+                let wav = try await zip.synthesizeWAV(text: text, profile: profile, speed: spd, numSteps: steps)
+                await MainActor.run {
+                    guard let self, self.speechGenerationID == genID else { return }
+                    slot.audioData = wav
+                    slot.ready = true
+                    self.pumpAudioQueue()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self, self.speechGenerationID == genID else { return }
+                    slot.failed = true
+                    slot.ready = true
+                    self.voiceError = "ZipVoice 克隆合成出错: \(error.localizedDescription)"
+                    self.pumpAudioQueue()
+                }
+            }
         }
     }
 
@@ -719,12 +816,8 @@ final class VoiceManager: NSObject, ObservableObject {
         }
 
         if activeConfig.provider == .onlineOpenAI && activeConfig.autoFallbackOffline {
-            if kokoroManager?.isInstalled == true {
-                enqueueKokoroTTS(head.sentence)
-            } else {
-                enqueueSystemOfflineTTS(head.sentence)
-            }
-        } else if activeConfig.provider == .localKokoro {
+            enqueueOfflineFallback(head.sentence)
+        } else if activeConfig.provider == .localZipVoice || activeConfig.provider == .localKokoro {
             enqueueSystemOfflineTTS(head.sentence)
         }
         pumpAudioQueue()

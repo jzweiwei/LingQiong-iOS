@@ -32,6 +32,8 @@ final class KokoroTTSManager: ObservableObject {
     @Published var downloadStatus: String = ""
     @Published var isLoadedInMemory: Bool = false
 
+    var onBeforeLoadEngine: (@MainActor () -> Void)?
+
     private var downloadTask: Task<Void, Never>?
     private let synthQueue = DispatchQueue(label: "lingqiong.kokoro.tts", qos: .userInitiated)
     private nonisolated(unsafe) var wrapper: SherpaOnnxOfflineTtsWrapper?
@@ -159,6 +161,9 @@ final class KokoroTTSManager: ObservableObject {
     func synthesizeWAV(text: String, speakerID: Int, speed: Float) async throws -> Data {
         guard isInstalled else {
             throw NSError(domain: "Kokoro", code: 1, userInfo: [NSLocalizedDescriptionKey: "请先下载 Kokoro v1.1 离线语音包"])
+        }
+        if !isLoadedInMemory {
+            onBeforeLoadEngine?()
         }
         let dir = Self.modelDirectory
         let clampedSid = min(max(speakerID, 0), 102)

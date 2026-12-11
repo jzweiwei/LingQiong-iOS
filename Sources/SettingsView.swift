@@ -124,9 +124,17 @@ struct SettingsTabView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var voiceManager: VoiceManager
     @ObservedObject var kokoroManager: KokoroTTSManager
+    @ObservedObject var zipVoiceManager: ZipVoiceTTSManager
     @ObservedObject var tavernStore: TavernStore
 
-    // Local draft states for standard "endpoint -> key -> fetch -> select -> save" flow
+    // Progressive-disclosure folding states (keep first screen clean & airy)
+    @State private var expandLocalAdvanced = false
+    @State private var expandCloudAdvanced = false
+    @State private var expandTTSDetail = false
+    @State private var expandVoiceInput = false
+    @State private var expandSystemPrompt = false
+
+    // Cloud API drafts
     @State private var draftCloudURL = ""
     @State private var draftCloudKey = ""
     @State private var draftCloudChatModel = ""
@@ -138,6 +146,7 @@ struct SettingsTabView: View {
     @State private var showingChatModelPicker = false
     @State private var showingImageModelPicker = false
 
+    // Online TTS drafts
     @State private var draftTTSURL = ""
     @State private var draftTTSKey = ""
     @State private var draftTTSModel = ""
@@ -148,80 +157,87 @@ struct SettingsTabView: View {
     @State private var fetchingTTSVoices = false
     @State private var testingOnlineTTS = false
     @State private var testingKokoroTTS = false
+    @State private var testingZipVoiceTTS = false
     @State private var ttsStatusNote = ""
     @State private var kokoroTestNote = ""
+    @State private var zipVoiceTestNote = ""
     @State private var showingTTSModelPicker = false
     @State private var showingTTSVoicePicker = false
+    @State private var showingZipVoiceManager = false
 
     @State private var offlineVoices: [OfflineVoiceOption] = []
 
     var body: some View {
         NavigationStack {
             Form {
-                // 1. Appearance Mode (Light / Dark / System)
-                Section("界面主题") {
+                // 1. Appearance & Mode (compact core section)
+                Section("界面与运行模式") {
                     Picker("配色模式", selection: $settings.appearanceModeRaw) {
                         ForEach(AppAppearanceMode.allCases) { mode in
                             Text(mode.label).tag(mode.rawValue)
                         }
                     }
                     .pickerStyle(.segmented)
-                }
 
-                // 2. Distinct Mode Switcher Cards
-                Section {
                     HStack(spacing: 10) {
                         modeCard(
                             mode: .local,
                             icon: "iphone.gen3",
                             title: "本地离线",
-                            subtitle: "端侧 Qwen4 GGUF\n无需网络",
+                            subtitle: "端侧 Qwen4 GGUF",
                             gradient: AetherTheme.accentGradient
                         )
                         modeCard(
                             mode: .cloud,
                             icon: "cloud.fill",
                             title: "云端 API",
-                            subtitle: "兼容 OpenAI 端点\n对话 · 识图 · 生图",
+                            subtitle: "OpenAI 兼容 · 生图",
                             gradient: AetherTheme.cloudGradient
                         )
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                    .listRowBackground(Color.clear)
-                } header: {
-                    Text("对话运行模式（点选切换下方配置）")
+                    .padding(.vertical, 4)
                 }
 
-                // 3. Dynamic Section depending on selected backendMode
+                // 2. Active Backend Section (core items visible, advanced folded)
                 if settings.backendMode == .local {
                     localInferenceSection
                 } else {
                     cloudAPISection
                 }
 
-                // 4. Voice & Hybrid TTS (Standard OpenAI-Compatible Flow + Offline Voice Picker)
+                // 3. Voice & 4-Engine TTS (dropdown Picker + collapsible details)
                 voiceAndTTSSection
 
-                // 5. System Prompt & Custom Presets
-                Section("人设 / 系统提示词（可在「角色与酒馆模式」自定义更多预设）") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(tavernStore.presets) { preset in
-                                Button(preset.title) {
-                                    settings.systemPrompt = preset.systemPrompt
+                // 4. Collapsible System Prompt & Custom Presets
+                Section {
+                    DisclosureGroup(isExpanded: $expandSystemPrompt) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(tavernStore.presets) { preset in
+                                    Button(preset.title) {
+                                        settings.systemPrompt = preset.systemPrompt
+                                    }
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(AetherTheme.lavender)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(AetherTheme.surfaceRaised, in: Capsule())
+                                    .buttonStyle(.plain)
                                 }
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(AetherTheme.lavender)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(AetherTheme.surfaceRaised, in: Capsule())
-                                .buttonStyle(.plain)
                             }
                         }
-                    }
 
-                    TextEditor(text: $settings.systemPrompt)
-                        .frame(minHeight: 76)
+                        TextEditor(text: $settings.systemPrompt)
+                            .frame(minHeight: 76)
+                    } label: {
+                        HStack {
+                            Label("系统提示词 / 预设", systemImage: "text.quote")
+                            Spacer()
+                            Text(promptSummary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
 
                 Section {
@@ -286,7 +302,24 @@ struct SettingsTabView: View {
                 }
                 .preferredColorScheme(settings.appearanceMode.colorScheme)
             }
+            .sheet(isPresented: $showingZipVoiceManager) {
+                ZipVoiceCloneManagerSheet(
+                    zipVoiceManager: zipVoiceManager,
+                    settings: settings,
+                    voiceManager: voiceManager
+                )
+                .preferredColorScheme(settings.appearanceMode.colorScheme)
+            }
         }
+    }
+
+    private var promptSummary: String {
+        let s = settings.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { return "自由无限制" }
+        if let match = tavernStore.presets.first(where: { $0.systemPrompt == settings.systemPrompt }) {
+            return match.title
+        }
+        return "自定义 (\(s.count)字)"
     }
 
     // MARK: Mode Switcher Card
@@ -304,14 +337,14 @@ struct SettingsTabView: View {
                 settings.backendMode = mode
             }
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Image(systemName: icon)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(active ? .white : AetherTheme.lavender)
                     Spacer()
                     Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 16))
+                        .font(.system(size: 14))
                         .foregroundStyle(active ? .white : AetherTheme.textMuted)
                 }
                 Text(title)
@@ -320,37 +353,29 @@ struct SettingsTabView: View {
                 Text(subtitle)
                     .font(.caption2)
                     .foregroundStyle(active ? .white.opacity(0.88) : AetherTheme.textMuted)
-                    .multilineTextAlignment(.leading)
+                    .lineLimit(1)
             }
-            .padding(12)
+            .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if active {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(gradient)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(gradient)
                 } else {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(AetherTheme.surface)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(AetherTheme.surfaceRaised.opacity(0.6))
                 }
             }
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(active ? Color.clear : AetherTheme.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(active ? Color.clear : AetherTheme.border, lineWidth: 0.8)
             )
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: Local Mode Config Section
+    // MARK: Local Mode Config (Core + Folded Advanced)
 
     private var localInferenceSection: some View {
-        Section {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.shield.fill")
-                    .foregroundStyle(.green)
-                Text("当前生效：本地离线 Qwen4 引擎（如需配置云端端点或生图，请点击上方「云端 API」）")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
+        Section("本地离线 Qwen4 参数") {
             Toggle("思考模式 (Thinking)", isOn: $settings.thinking)
 
             Picker("上下文长度", selection: $settings.contextRaw) {
@@ -361,213 +386,348 @@ struct SettingsTabView: View {
 
             Stepper("最大输出: \(settings.maxOutputTokens) tokens", value: $settings.maxOutputTokens, in: 64...2048, step: 128)
 
-            Picker("本地视觉分辨率", selection: $settings.imageSizeRaw) {
-                ForEach(AppSettings.imageSizeChoices, id: \.1.rawValue) { title, size in
-                    Text(title).tag(size.rawValue)
+            DisclosureGroup(isExpanded: $expandLocalAdvanced) {
+                Picker("本地视觉分辨率", selection: $settings.imageSizeRaw) {
+                    ForEach(AppSettings.imageSizeChoices, id: \.1.rawValue) { title, size in
+                        Text(title).tag(size.rawValue)
+                    }
+                }
+
+                VStack(alignment: .leading) {
+                    Text(String(format: "Temperature: %.2f", settings.temperature))
+                    Slider(value: $settings.temperature, in: 0...1.5, step: 0.05)
+                }
+
+                VStack(alignment: .leading) {
+                    Text(String(format: "Top-P: %.2f", settings.topP))
+                    Slider(value: $settings.topP, in: 0.1...1.0, step: 0.05)
+                }
+
+                Stepper("Top-K: \(settings.topK)", value: $settings.topK, in: 0...200, step: 5)
+
+                VStack(alignment: .leading) {
+                    Text(String(format: "Min-P: %.2f", settings.minP))
+                    Slider(value: $settings.minP, in: 0...0.5, step: 0.01)
+                }
+
+                VStack(alignment: .leading) {
+                    Text(String(format: "Repeat Penalty: %.2f", settings.repeatPenalty))
+                    Slider(value: $settings.repeatPenalty, in: 1.0...1.5, step: 0.05)
+                }
+            } label: {
+                HStack {
+                    Text("高级采样与视觉参数")
+                        .font(.subheadline)
+                    Spacer()
+                    Text(String(format: "T=%.2f · %dpx", settings.temperature, settings.imageSizeRaw))
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
                 }
             }
-
-            VStack(alignment: .leading) {
-                Text(String(format: "Temperature: %.2f", settings.temperature))
-                Slider(value: $settings.temperature, in: 0...1.5, step: 0.05)
-            }
-
-            VStack(alignment: .leading) {
-                Text(String(format: "Top-P: %.2f", settings.topP))
-                Slider(value: $settings.topP, in: 0.1...1.0, step: 0.05)
-            }
-
-            Stepper("Top-K: \(settings.topK)", value: $settings.topK, in: 0...200, step: 5)
-
-            VStack(alignment: .leading) {
-                Text(String(format: "Min-P: %.2f", settings.minP))
-                Slider(value: $settings.minP, in: 0...0.5, step: 0.01)
-            }
-
-            VStack(alignment: .leading) {
-                Text(String(format: "Repeat Penalty: %.2f", settings.repeatPenalty))
-                Slider(value: $settings.repeatPenalty, in: 1.0...1.5, step: 0.05)
-            }
-        } header: {
-            Text("本地离线 Qwen4 推理参数")
         }
     }
 
-    // MARK: Cloud API Config Section (Endpoint -> Key -> Fetch -> Pick -> Save)
+    // MARK: Cloud API Config (Compact + Folded Image Gen & Sampling)
 
     private var cloudAPISection: some View {
-        Section {
-            HStack(spacing: 8) {
-                Image(systemName: "cloud.fill")
-                    .foregroundStyle(AetherTheme.cyanGlow)
-                Text("当前生效：标准 OpenAI 兼容端点（支持任意中转站、硅基流动、DeepSeek、OpenRouter 等）")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        Section("云端 OpenAI 兼容 API") {
+            TextField("API 端点 (https://.../v1)", text: $draftCloudURL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+
+            SecureField("API Key (sk-...)", text: $draftCloudKey)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+            HStack {
+                Button {
+                    fetchCloudModels()
+                } label: {
+                    Label("拉取模型", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .disabled(fetchingCloudModels || draftCloudURL.trimmingCharacters(in: .whitespaces).isEmpty || draftCloudKey.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                if fetchingCloudModels {
+                    ProgressView().scaleEffect(0.8)
+                } else if !cloudModels.isEmpty {
+                    Button("点选对话模型 (\(cloudModels.count)) ▾") {
+                        showingChatModelPicker = true
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+
+                Spacer()
+
+                Button("保存") {
+                    saveCloudConfig()
+                }
+                .font(.caption.weight(.bold))
+                .buttonStyle(.borderedProminent)
+                .tint(AetherTheme.cyanGlow)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("API 端点 (Base URL)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                TextField("https://your-api-host/v1", text: $draftCloudURL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-            }
+            TextField("对话模型名（拉取后点选或手填）", text: $draftCloudChatModel)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.subheadline)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("API Key")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                SecureField("sk-...", text: $draftCloudKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
-
-            Button {
-                fetchCloudModels()
-            } label: {
+            DisclosureGroup(isExpanded: $expandCloudAdvanced) {
                 HStack {
-                    Label("拉取模型列表 (/models)", systemImage: "arrow.triangle.2.circlepath")
-                    Spacer()
-                    if fetchingCloudModels {
-                        ProgressView()
-                    } else if !cloudModels.isEmpty {
-                        Text("\(cloudModels.count) 个")
+                    TextField("生图模型（如 gpt-image-1 / flux）", text: $draftCloudImageModel)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !cloudModels.isEmpty {
+                        Button("点选 ▾") { showingImageModelPicker = true }
                             .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
-            }
-            .disabled(fetchingCloudModels || draftCloudURL.trimmingCharacters(in: .whitespaces).isEmpty || draftCloudKey.trimmingCharacters(in: .whitespaces).isEmpty)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("对话模型")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if !cloudModels.isEmpty {
-                        Button("从列表点选 ▾") {
-                            showingChatModelPicker = true
-                        }
-                        .font(.caption.weight(.semibold))
+                Picker("生图尺寸", selection: $draftCloudImageSize) {
+                    ForEach(AppSettings.cloudImageSizeChoices, id: \.self) { sz in
+                        Text(sz).tag(sz)
                     }
                 }
-                TextField("手动输入或上方拉取后点选", text: $draftCloudChatModel)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("生图模型 (/images/generations)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if !cloudModels.isEmpty {
-                        Button("从列表点选 ▾") {
-                            showingImageModelPicker = true
-                        }
-                        .font(.caption.weight(.semibold))
-                    }
+                Stepper("最大输出: \(settings.maxOutputTokens) tokens", value: $settings.maxOutputTokens, in: 64...8192, step: 256)
+
+                VStack(alignment: .leading) {
+                    Text(String(format: "Temperature: %.2f", settings.temperature))
+                    Slider(value: $settings.temperature, in: 0...1.5, step: 0.05)
                 }
-                TextField("如 gpt-image-1 / flux / kolors", text: $draftCloudImageModel)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
-
-            Picker("生图尺寸", selection: $draftCloudImageSize) {
-                ForEach(AppSettings.cloudImageSizeChoices, id: \.self) { sz in
-                    Text(sz).tag(sz)
-                }
-            }
-
-            Stepper("云端最大输出: \(settings.maxOutputTokens) tokens", value: $settings.maxOutputTokens, in: 64...8192, step: 256)
-
-            VStack(alignment: .leading) {
-                Text(String(format: "Temperature: %.2f", settings.temperature))
-                Slider(value: $settings.temperature, in: 0...1.5, step: 0.05)
-            }
-
-            Button {
-                saveCloudConfig()
             } label: {
                 HStack {
+                    Text("云端生图与采样参数")
+                        .font(.subheadline)
                     Spacer()
-                    Label("保存云端 API 配置", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.bold))
-                    Spacer()
+                    Text(draftCloudImageModel.isEmpty ? "未设生图" : draftCloudImageModel)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
-            .foregroundStyle(AetherTheme.cyanGlow)
 
             if !cloudStatusNote.isEmpty {
                 Text(cloudStatusNote)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-        } header: {
-            Text("云端 OpenAI 兼容 API（端点 · Key · 拉取 · 保存）")
         }
     }
 
-    // MARK: Voice & 3-Engine TTS Section
+    // MARK: Voice & 4-Engine TTS (Dropdown + Collapsible Details)
 
     private var voiceAndTTSSection: some View {
-        Section {
+        Section("语音与音色") {
             Toggle("边生成边朗读回复 (TTS)", isOn: $settings.voiceSpeakReplies)
-            Toggle("免提连续对话（读完自动开麦）", isOn: $settings.voiceHandsFree)
 
-            Picker("离线语音识别语言", selection: $settings.voiceLocale) {
-                ForEach(AppSettings.voiceLocaleChoices, id: \.1) { title, code in
-                    Text(title).tag(code)
+            Picker("当前朗读引擎", selection: $settings.ttsProviderRaw) {
+                ForEach(VoiceTTSProvider.allCases) { p in
+                    Text(p.label).tag(p.rawValue)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("当前朗读引擎")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(settings.voiceSpeakReplies ? settings.ttsProvider.label : "已静音")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(settings.voiceSpeakReplies ? AetherTheme.hotPink : .secondary)
+            // Quick primary action row for the selected TTS engine
+            ttsQuickSummaryRow
+
+            // Collapsible detail config for the selected TTS engine
+            DisclosureGroup(isExpanded: $expandTTSDetail) {
+                switch settings.ttsProvider {
+                case .localZipVoice:
+                    zipVoiceConfigControls
+                case .localKokoro:
+                    kokoroConfigControls
+                case .onlineOpenAI:
+                    onlineTTSConfigControls
+                case .offlineSystem:
+                    systemOfflineTTSControls
                 }
-                Picker("朗读引擎", selection: $settings.ttsProviderRaw) {
-                    ForEach(VoiceTTSProvider.allCases) { p in
-                        Text(p.shortBadge).tag(p.rawValue)
+            } label: {
+                HStack {
+                    Text("配置「\(settings.ttsProvider.shortBadge)」详细参数")
+                        .font(.subheadline)
+                    Spacer()
+                    Text(expandTTSDetail ? "收起" : "展开")
+                        .font(.caption2)
+                        .foregroundStyle(AetherTheme.lavender)
+                }
+            }
+
+            // Folded STT / Hands-Free settings
+            DisclosureGroup(isExpanded: $expandVoiceInput) {
+                Toggle("免提连续对话（读完自动开麦）", isOn: $settings.voiceHandsFree)
+                Picker("离线语音识别语言", selection: $settings.voiceLocale) {
+                    ForEach(AppSettings.voiceLocaleChoices, id: \.1) { title, code in
+                        Text(title).tag(code)
                     }
                 }
-                .pickerStyle(.segmented)
+            } label: {
+                HStack {
+                    Text("语音输入与免提设置")
+                        .font(.subheadline)
+                    Spacer()
+                    Text(settings.voiceHandsFree ? "免提开 · \(settings.voiceLocale)" : settings.voiceLocale)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var ttsQuickSummaryRow: some View {
+        switch settings.ttsProvider {
+        case .localZipVoice:
+            let activeProf = zipVoiceManager.profile(for: settings.zipVoiceProfileID)
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(zipVoiceManager.isInstalled
+                         ? "音色：\(activeProf?.name ?? "请先添加样本")"
+                         : "未安装 ZipVoice 离线克隆包 (~162 MB)")
+                        .font(.caption.weight(.semibold))
+                    Text("纯 CPU INT8 克隆 · ~300 MB 内存不抢显存")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("管理克隆音色") {
+                    showingZipVoiceManager = true
+                }
+                .font(.caption.weight(.bold))
+                .buttonStyle(.borderedProminent)
+                .tint(AetherTheme.hotPink)
             }
 
-            // Dynamic sub-form per selected TTS engine
-            if settings.ttsProvider == .localKokoro {
-                kokoroConfigControls
-            } else if settings.ttsProvider == .onlineOpenAI {
-                onlineTTSConfigControls
-            } else {
-                systemOfflineTTSControls
+        case .localKokoro:
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(kokoroManager.isInstalled ? "当前音色：#\(settings.kokoroSpeakerID)" : "未安装 Kokoro 语音包 (~176 MB)")
+                        .font(.caption.weight(.semibold))
+                    Text("103 种中英音色 · 完全离线")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if kokoroManager.isInstalled {
+                    Button {
+                        runKokoroPreview()
+                    } label: {
+                        if testingKokoroTTS { ProgressView().scaleEffect(0.8) } else { Text("试听") }
+                    }
+                    .font(.caption.weight(.bold))
+                    .buttonStyle(.bordered)
+                    .tint(AetherTheme.hotPink)
+                    .disabled(testingKokoroTTS)
+                } else {
+                    Button("展开下载") { expandTTSDetail = true }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                }
             }
-        } header: {
-            Text("语音与音色（Kokoro 离线神经 · 在线兼容 · 系统离线）")
+
+        case .onlineOpenAI:
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(draftTTSModel.isEmpty ? "尚未配置在线 TTS 模型" : "\(draftTTSModel) · \(draftTTSVoice.isEmpty ? "默认音色" : draftTTSVoice)")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    Text(settings.ttsProtocol.label)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    runOnlineTTSPreview()
+                } label: {
+                    if testingOnlineTTS { ProgressView().scaleEffect(0.8) } else { Text("试听") }
+                }
+                .font(.caption.weight(.bold))
+                .buttonStyle(.bordered)
+                .tint(AetherTheme.hotPink)
+                .disabled(testingOnlineTTS || draftTTSURL.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+
+        case .offlineSystem:
+            HStack {
+                Text("零额外体积兜底方案（苹果系统自带语音）")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("试听") {
+                    voiceManager.previewSystemOfflineTTS(voiceID: settings.offlineVoiceIdentifier, rate: settings.voiceRate)
+                }
+                .font(.caption.weight(.bold))
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var zipVoiceConfigControls: some View {
+        if !zipVoiceManager.profiles.isEmpty {
+            Picker("选择当前克隆音色", selection: $settings.zipVoiceProfileID) {
+                ForEach(zipVoiceManager.profiles) { p in
+                    Text(p.name).tag(p.id.uuidString)
+                }
+            }
+        }
+
+        VStack(alignment: .leading) {
+            Text(String(format: "语速: %.2fx", settings.zipVoiceSpeed))
+            Slider(value: $settings.zipVoiceSpeed, in: 0.75...1.35, step: 0.05)
+        }
+
+        Stepper("生成精细度 (步数): \(settings.zipVoiceNumSteps) 步（推荐 4）", value: $settings.zipVoiceNumSteps, in: 2...8)
+
+        HStack(spacing: 10) {
+            Button {
+                showingZipVoiceManager = true
+            } label: {
+                Label("录制 / 导入样本", systemImage: "mic.badge.plus")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+
+            if zipVoiceManager.isInstalled, let prof = zipVoiceManager.profile(for: settings.zipVoiceProfileID) {
+                Button {
+                    testingZipVoiceTTS = true
+                    zipVoiceTestNote = "正在离线克隆合成试听..."
+                    Task {
+                        zipVoiceTestNote = await voiceManager.previewZipVoiceTTS(
+                            profile: prof,
+                            speed: settings.zipVoiceSpeed,
+                            numSteps: settings.zipVoiceNumSteps
+                        )
+                        testingZipVoiceTTS = false
+                    }
+                } label: {
+                    if testingZipVoiceTTS { ProgressView().scaleEffect(0.8) } else { Label("试听克隆音色", systemImage: "play.circle.fill").font(.caption.weight(.semibold)) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AetherTheme.hotPink)
+                .disabled(testingZipVoiceTTS)
+            }
+        }
+
+        if zipVoiceManager.isLoadedInMemory {
+            Button("释放 ZipVoice 语音内存 (~300 MB)") {
+                zipVoiceManager.unloadEngine()
+                zipVoiceTestNote = "已释放 ZipVoice 内存"
+            }
+            .font(.caption)
+        }
+
+        if !zipVoiceTestNote.isEmpty {
+            Text(zipVoiceTestNote)
+                .font(.caption2)
+                .foregroundStyle(zipVoiceTestNote.hasPrefix("❌") ? .red : .secondary)
         }
     }
 
     @ViewBuilder
     private var kokoroConfigControls: some View {
-        HStack(spacing: 8) {
-            Image(systemName: kokoroManager.isInstalled ? "checkmark.seal.fill" : "arrow.down.circle")
-                .foregroundStyle(kokoroManager.isInstalled ? .green : AetherTheme.hotPink)
-            Text(kokoroManager.isInstalled
-                 ? "已安装 Kokoro v1.1 中文神经语音包（103 种中英真人音色 · 完全离线）"
-                 : "未下载 Kokoro v1.1 离线语音包（约 176 MB，下载一次永久离线可用）")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-
         Toggle("下载使用国内镜像 (hf-mirror.com)", isOn: $settings.kokoroUseMirror)
 
         if kokoroManager.isDownloading {
@@ -575,71 +735,36 @@ struct SettingsTabView: View {
                 ProgressView(value: kokoroManager.downloadProgress)
                     .tint(AetherTheme.hotPink)
                 HStack {
-                    Text(kokoroManager.downloadStatus)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text(kokoroManager.downloadStatus).font(.caption2).foregroundStyle(.secondary)
                     Spacer()
-                    Button("取消", role: .destructive) {
-                        kokoroManager.cancelDownload()
-                    }
-                    .font(.caption)
+                    Button("取消", role: .destructive) { kokoroManager.cancelDownload() }.font(.caption)
                 }
             }
         } else if !kokoroManager.isInstalled {
             Button {
                 kokoroManager.startDownload(useMirror: settings.kokoroUseMirror)
             } label: {
-                HStack {
-                    Spacer()
-                    Label("一键下载 Kokoro v1.1 中文语音包 (~176 MB)", systemImage: "icloud.and.arrow.down.fill")
-                        .font(.subheadline.weight(.bold))
-                    Spacer()
-                }
+                Label("一键下载 Kokoro v1.1 语音包 (~176 MB)", systemImage: "icloud.and.arrow.down.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(AetherTheme.hotPink)
             }
-            .foregroundStyle(AetherTheme.hotPink)
         } else {
-            Picker("精选中文/英文音色", selection: $settings.kokoroSpeakerID) {
+            Picker("精选音色", selection: $settings.kokoroSpeakerID) {
                 ForEach(KokoroSpeakerPreset.curated) { preset in
                     Text(preset.label).tag(preset.id)
                 }
             }
 
-            Stepper("全部音色微调: #\(settings.kokoroSpeakerID)（3-49女 / 50-102男）", value: $settings.kokoroSpeakerID, in: 0...102)
+            Stepper("音色编号微调: #\(settings.kokoroSpeakerID)", value: $settings.kokoroSpeakerID, in: 0...102)
 
             VStack(alignment: .leading) {
                 Text(String(format: "Kokoro 语速: %.2fx", settings.kokoroSpeed))
                 Slider(value: $settings.kokoroSpeed, in: 0.7...1.5, step: 0.05)
             }
 
-            Button {
-                testingKokoroTTS = true
-                kokoroTestNote = "正在本地合成试听..."
-                let sid = settings.kokoroSpeakerID
-                let spd = settings.kokoroSpeed
-                Task {
-                    let msg = await voiceManager.previewKokoroTTS(speakerID: sid, speed: spd)
-                    kokoroTestNote = msg
-                    testingKokoroTTS = false
-                }
-            } label: {
-                HStack {
-                    Label("试听 Kokoro 离线音色 (#\(settings.kokoroSpeakerID))", systemImage: "play.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    if testingKokoroTTS { ProgressView() }
-                }
-            }
-            .disabled(testingKokoroTTS)
-
-            if !kokoroTestNote.isEmpty {
-                Text(kokoroTestNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             HStack {
                 if kokoroManager.isLoadedInMemory {
-                    Button("释放语音内存") {
+                    Button("释放内存") {
                         kokoroManager.unloadEngine()
                         kokoroTestNote = "已释放 Kokoro 语音内存"
                     }
@@ -651,123 +776,89 @@ struct SettingsTabView: View {
                     kokoroManager.deleteModel()
                 }
                 .font(.caption)
-                .buttonStyle(.borderless)
             }
         }
 
-        if !kokoroManager.downloadStatus.isEmpty && !kokoroManager.isDownloading {
-            Text(kokoroManager.downloadStatus)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+        if !kokoroTestNote.isEmpty {
+            Text(kokoroTestNote).font(.caption2).foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder
     private var onlineTTSConfigControls: some View {
-        Toggle("断网 / 失败自动回落离线音色", isOn: $settings.ttsAutoFallbackOffline)
-
-        Text(kokoroManager.isInstalled
-             ? "回落优先级：在线失败时自动无缝切至 Kokoro 离线神经音色"
-             : "回落优先级：在线失败时切至系统离线音色（下载 Kokoro 后优先回落至 Kokoro）")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+        Toggle("断网 / 失败自动回落离线引擎", isOn: $settings.ttsAutoFallbackOffline)
 
         Button {
             draftTTSURL = draftCloudURL
             draftTTSKey = draftCloudKey
-            ttsStatusNote = "已填入云端端点与 Key，请点击下方保存"
+            ttsStatusNote = "已复用云端端点与 Key，请点击保存"
         } label: {
             Label("一键填入云端端点与 Key", systemImage: "doc.on.clipboard")
                 .font(.caption)
         }
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text("TTS 兼容端点 (Base URL)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            TextField("如 https://api.xiaomimimo.com/v1 或 Gemini 端点", text: $draftTTSURL)
+        TextField("TTS 端点 (小米 MiMo / Gemini / OpenAI)", text: $draftTTSURL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.URL)
+
+        SecureField("TTS API Key", text: $draftTTSKey)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+
+        HStack(spacing: 10) {
+            Button {
+                fetchTTSModels()
+            } label: {
+                HStack(spacing: 4) {
+                    if fetchingTTSModels { ProgressView().scaleEffect(0.75) }
+                    Text("拉取模型")
+                }
+                .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .disabled(fetchingTTSModels || draftTTSURL.trimmingCharacters(in: .whitespaces).isEmpty || draftTTSKey.trimmingCharacters(in: .whitespaces).isEmpty)
+
+            Button {
+                fetchTTSVoices()
+            } label: {
+                HStack(spacing: 4) {
+                    if fetchingTTSVoices { ProgressView().scaleEffect(0.75) }
+                    Text("读取音色")
+                }
+                .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .disabled(fetchingTTSVoices || draftTTSURL.trimmingCharacters(in: .whitespaces).isEmpty || draftTTSKey.trimmingCharacters(in: .whitespaces).isEmpty)
+
+            Spacer()
+
+            Button("保存") {
+                saveTTSConfig()
+            }
+            .font(.caption.weight(.bold))
+            .buttonStyle(.borderedProminent)
+            .tint(AetherTheme.electricViolet)
+        }
+
+        HStack {
+            TextField("TTS 模型名", text: $draftTTSModel)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .keyboardType(.URL)
-        }
-
-        VStack(alignment: .leading, spacing: 4) {
-            Text("TTS API Key")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            SecureField("填入平台 API Key", text: $draftTTSKey)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-        }
-
-        Button {
-            fetchTTSModels()
-        } label: {
-            HStack {
-                Label("拉取 TTS 模型列表", systemImage: "arrow.triangle.2.circlepath")
-                Spacer()
-                if fetchingTTSModels {
-                    ProgressView()
-                } else if !ttsModels.isEmpty {
-                    Text("\(ttsModels.count) 个")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            if !ttsModels.isEmpty {
+                Button("点选 ▾") { showingTTSModelPicker = true }.font(.caption)
             }
         }
-        .disabled(fetchingTTSModels || draftTTSURL.trimmingCharacters(in: .whitespaces).isEmpty || draftTTSKey.trimmingCharacters(in: .whitespaces).isEmpty)
-
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("TTS 模型名")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if !ttsModels.isEmpty {
-                    Button("从列表点选 ▾") {
-                        showingTTSModelPicker = true
-                    }
-                    .font(.caption.weight(.semibold))
-                }
-            }
-            TextField("拉取后点选，或手动输入模型名", text: $draftTTSModel)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-        }
-
-        Button {
-            fetchTTSVoices()
-        } label: {
-            HStack {
-                Label("读取 / 拉取可用音色", systemImage: "waveform.badge.magnifyingglass")
-                Spacer()
-                if fetchingTTSVoices {
-                    ProgressView()
-                } else if !ttsVoices.isEmpty {
-                    Text("\(ttsVoices.count) 个")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .disabled(fetchingTTSVoices || draftTTSURL.trimmingCharacters(in: .whitespaces).isEmpty || draftTTSKey.trimmingCharacters(in: .whitespaces).isEmpty)
 
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("音色名称 (voice 参数)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
+                TextField("音色名（voicedesign 可留空）", text: $draftTTSVoice)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 if !ttsVoices.isEmpty {
-                    Button("从列表点选 ▾") {
-                        showingTTSVoicePicker = true
-                    }
-                    .font(.caption.weight(.semibold))
+                    Button("点选 ▾") { showingTTSVoicePicker = true }.font(.caption)
                 }
             }
-            TextField("拉取后点选，或手动输入（voicedesign 可留空）", text: $draftTTSVoice)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
 
             if !settings.savedTTSVoices.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -808,81 +899,24 @@ struct SettingsTabView: View {
             }
         }
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text("语气风格指令（可选 · 小米 MiMo / Gemini TTS 支持）")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            TextField("如：温柔自然的语气 / 沧桑低沉男声", text: $settings.ttsStyleInstruction)
-        }
+        TextField("语气风格指令（可选 · 小米 / Gemini 支持）", text: $settings.ttsStyleInstruction)
 
         VStack(alignment: .leading) {
             Text(String(format: "在线语速: %.2fx", settings.ttsOnlineSpeed))
             Slider(value: $settings.ttsOnlineSpeed, in: 0.6...1.6, step: 0.05)
         }
 
-        HStack(spacing: 12) {
-            Button {
-                saveTTSConfig()
-            } label: {
-                Label("保存 TTS 配置", systemImage: "checkmark.circle.fill")
-                    .font(.subheadline.weight(.bold))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(AetherTheme.electricViolet)
-
-            Button {
-                saveTTSConfig(silent: true)
-                testingOnlineTTS = true
-                ttsStatusNote = "正在直连在线 TTS 接口试听..."
-                let url = settings.ttsBaseURL
-                let key = settings.ttsAPIKey
-                let model = settings.ttsModel
-                let voice = settings.ttsVoiceName
-                let spd = settings.ttsOnlineSpeed
-                let proto = settings.ttsProtocol
-                let style = settings.ttsStyleInstruction
-                Task {
-                    let msg = await voiceManager.previewOnlineTTS(
-                        baseURL: url,
-                        apiKey: key,
-                        model: model,
-                        voice: voice,
-                        speed: spd,
-                        protocolMode: proto,
-                        styleInstruction: style
-                    )
-                    ttsStatusNote = msg
-                    testingOnlineTTS = false
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    if testingOnlineTTS {
-                        ProgressView().scaleEffect(0.8)
-                    } else {
-                        Image(systemName: "play.circle.fill")
-                    }
-                    Text("试听在线 TTS")
-                        .font(.subheadline.weight(.bold))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(AetherTheme.hotPink)
-            .disabled(testingOnlineTTS)
-        }
-
         if !ttsStatusNote.isEmpty {
             Text(ttsStatusNote)
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(ttsStatusNote.hasPrefix("❌") ? .red : .secondary)
         }
     }
 
     @ViewBuilder
     private var systemOfflineTTSControls: some View {
-        Picker("苹果系统离线音色", selection: $settings.offlineVoiceIdentifier) {
-            Text("自动（优先优质版中文/英文）").tag("")
+        Picker("苹果系统音色", selection: $settings.offlineVoiceIdentifier) {
+            Text("自动（优先优质版）").tag("")
             ForEach(offlineVoices) { v in
                 Text(v.displayName).tag(v.id)
             }
@@ -892,20 +926,45 @@ struct SettingsTabView: View {
             Text(String(format: "系统语速: %.2f", settings.voiceRate))
             Slider(value: $settings.voiceRate, in: 0.35...0.65, step: 0.02)
         }
-
-        Button {
-            voiceManager.previewSystemOfflineTTS(voiceID: settings.offlineVoiceIdentifier, rate: settings.voiceRate)
-        } label: {
-            Label("试听系统离线音色", systemImage: "play.circle.fill")
-                .font(.subheadline.weight(.semibold))
-        }
-
-        Text("嫌系统音色偏机械？切到上方「Kokoro」下载 176 MB 离线神经语音包即可拥有真人级中文音色。")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
     }
 
-    // MARK: Helpers
+    // MARK: Actions & Helpers
+
+    private func runKokoroPreview() {
+        testingKokoroTTS = true
+        kokoroTestNote = "正在合成试听..."
+        let sid = settings.kokoroSpeakerID
+        let spd = settings.kokoroSpeed
+        Task {
+            kokoroTestNote = await voiceManager.previewKokoroTTS(speakerID: sid, speed: spd)
+            testingKokoroTTS = false
+        }
+    }
+
+    private func runOnlineTTSPreview() {
+        saveTTSConfig(silent: true)
+        testingOnlineTTS = true
+        ttsStatusNote = "正在直连在线 TTS 接口试听..."
+        let url = settings.ttsBaseURL
+        let key = settings.ttsAPIKey
+        let model = settings.ttsModel
+        let voice = settings.ttsVoiceName
+        let spd = settings.ttsOnlineSpeed
+        let proto = settings.ttsProtocol
+        let style = settings.ttsStyleInstruction
+        Task {
+            ttsStatusNote = await voiceManager.previewOnlineTTS(
+                baseURL: url,
+                apiKey: key,
+                model: model,
+                voice: voice,
+                speed: spd,
+                protocolMode: proto,
+                styleInstruction: style
+            )
+            testingOnlineTTS = false
+        }
+    }
 
     private var prioritizedImageModels: [String] {
         let keywords = ["image", "dall", "flux", "kolors", "sdxl", "imagen", "midjourney", "recraft", "ideogram", "draw", "paint"]
@@ -915,7 +974,7 @@ struct SettingsTabView: View {
     }
 
     private var prioritizedTTSModels: [String] {
-        let keywords = ["tts", "speech", "audio", "voice", "cosy", "fish", "kokoro", "whisper", "bark"]
+        let keywords = ["tts", "speech", "audio", "voice", "cosy", "fish", "kokoro", "whisper", "bark", "mimo"]
         let matched = ttsModels.filter { m in keywords.contains(where: { m.lowercased().contains($0) }) }
         let rest = ttsModels.filter { !matched.contains($0) }
         return matched + rest
@@ -968,7 +1027,7 @@ struct SettingsTabView: View {
                 if list.isEmpty {
                     cloudStatusNote = "接口返回为空，请手动输入模型名"
                 } else {
-                    cloudStatusNote = "已拉取 \(list.count) 个模型，请点击上方「从列表点选」自动填入"
+                    cloudStatusNote = "已拉取 \(list.count) 个模型"
                     showingChatModelPicker = true
                 }
             } catch {
@@ -988,9 +1047,9 @@ struct SettingsTabView: View {
                 let list = try await OpenAIClient.fetchModels(baseURL: url, apiKey: key)
                 ttsModels = list
                 if list.isEmpty {
-                    ttsStatusNote = "接口未返回模型列表，请手动输入 TTS 模型名"
+                    ttsStatusNote = "接口未返回模型列表，请手动输入"
                 } else {
-                    ttsStatusNote = "已拉取 \(list.count) 个模型，已将语音类模型排在最前"
+                    ttsStatusNote = "已拉取 \(list.count) 个模型"
                     showingTTSModelPicker = true
                 }
             } catch {

@@ -4,9 +4,11 @@ struct HFDownloaderSectionView: View {
     @ObservedObject var downloader: HFModelDownloader
     @ObservedObject var modelManager: ModelManager
 
+    @State private var showAdvancedConfig = false
+
     var body: some View {
         List {
-            // 1. Always pin active / pending download queue to the VERY TOP for immediate progress visibility
+            // 1. Active / pending download queue pinned at the very top (only shown when non-empty)
             if !downloader.tasks.isEmpty {
                 Section {
                     ForEach(downloader.tasks) { task in
@@ -86,36 +88,37 @@ struct HFDownloaderSectionView: View {
                         .padding(.vertical, 4)
                     }
                 } header: {
-                    Text("下载进度队列（保持亮屏 · 支持暂停与杀后台续传）")
+                    Text("下载进度队列（保持亮屏 · 断点续传）")
                 }
             }
 
-            // 2. Download Config & Fetch Repo
+            // 2. Compact Repo Picker + Fetch Section (no giant wall of cards)
             Section {
                 HStack {
-                    Label("手机可用存储", systemImage: "internaldrive")
-                    Spacer()
-                    Text(downloader.freeDiskSpaceString)
-                        .font(.subheadline.monospaced().weight(.semibold))
-                        .foregroundStyle(AetherTheme.lavender)
-                }
-
-                Toggle("使用国内镜像加速 (hf-mirror.com)", isOn: $downloader.useMirror)
-
-                Stepper("多线程并发数: \(downloader.threadCount) 线程", value: $downloader.threadCount, in: 1...8)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Hugging Face 仓库 ID")
-                        .font(.caption)
+                    Text("可用存储 \(downloader.freeDiskSpaceString)")
+                        .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
-                    TextField("owner/repo", text: $downloader.repoInput)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    Spacer()
+                    Menu {
+                        ForEach(HFRepoPreset.curated) { preset in
+                            Button {
+                                downloader.repoInput = preset.repo
+                                downloader.fetchRepo()
+                            } label: {
+                                Text("\(preset.repo)\n\(preset.subtitle)")
+                            }
+                        }
+                    } label: {
+                        Label("推荐去审查仓库 ▾", systemImage: "sparkles")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AetherTheme.hotPink)
+                    }
                 }
 
-                SecureField("HF Token（公开模型留空即可）", text: $downloader.hfToken)
+                TextField("输入仓库 ID，如 nokeepai/Qwen4-35B-A3B-Unbound-GGUF", text: $downloader.repoInput)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .font(.subheadline)
 
                 Button {
                     downloader.fetchRepo()
@@ -142,7 +145,7 @@ struct HFDownloaderSectionView: View {
                         Text(err)
                             .font(.caption)
                             .foregroundStyle(.red)
-                        Button(downloader.useMirror ? "切换至官方源 huggingface.co 重试" : "切换至国内镜像 hf-mirror.com 重试") {
+                        Button(downloader.useMirror ? "切换至官方直连 (huggingface.co) 重试" : "切换至国内镜像 (hf-mirror.com) 重试") {
                             downloader.useMirror.toggle()
                             downloader.fetchRepo()
                         }
@@ -151,13 +154,38 @@ struct HFDownloaderSectionView: View {
                         .tint(AetherTheme.hotPink)
                     }
                 }
+
+                DisclosureGroup(isExpanded: $showAdvancedConfig) {
+                    Picker("连接源（失败自动容灾切换）", selection: $downloader.useMirror) {
+                        Text("官方直连 (huggingface.co · 小火箭推荐)").tag(false)
+                        Text("国内镜像 (hf-mirror.com)").tag(true)
+                    }
+                    .font(.caption)
+
+                    Stepper("并发线程数: \(downloader.threadCount) 线程", value: $downloader.threadCount, in: 1...8)
+                        .font(.caption)
+
+                    SecureField("HF Token（公开模型留空即可）", text: $downloader.hfToken)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.caption)
+                } label: {
+                    HStack {
+                        Text("连接源与高级设置")
+                            .font(.caption.weight(.medium))
+                        Spacer()
+                        Text("\(downloader.useMirror ? "镜像" : "直连") · \(downloader.threadCount) 线程")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             } header: {
-                Text("下载配置（16MB 分块 · 自动镜像容灾 · 断点续传）")
+                Text("Hugging Face 模型下载")
             }
 
-            // 3. Fetched Quantization Groups (with inline live progress bar per group!)
+            // 3. Fetched Quantization Groups (with inline live progress bar per group)
             if !downloader.groups.isEmpty {
-                Section("仓库可选量化版本 (\(downloader.groups.count) 组)") {
+                Section("可选量化版本 (\(downloader.groups.count) 组)") {
                     ForEach(downloader.groups) { group in
                         let allDone = group.files.allSatisfy { downloader.isAlreadyDownloaded($0) }
                         let anyResume = group.files.contains { downloader.hasPartialResume($0) }
@@ -220,30 +248,6 @@ struct HFDownloaderSectionView: View {
                             }
                         }
                         .padding(.vertical, 3)
-                    }
-                }
-            }
-
-            // 4. Recommended Uncensored Qwen4 Repos
-            Section("推荐去审查 Qwen4-35B-A3B 仓库（点选即拉取）") {
-                ForEach(HFRepoPreset.curated) { preset in
-                    Button {
-                        downloader.repoInput = preset.repo
-                        downloader.fetchRepo()
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(preset.repo)
-                                    .font(.caption.monospaced().weight(.semibold))
-                                    .foregroundStyle(AetherTheme.textPrimary)
-                                Text(preset.subtitle)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "arrow.up.right.circle")
-                                .foregroundStyle(AetherTheme.hotPink)
-                        }
                     }
                 }
             }

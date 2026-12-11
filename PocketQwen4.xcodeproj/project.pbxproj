@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0691106EE81EA951BCE050D0 /* KokoroTTSEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8690B7243AC77B5CD6EEC55 /* KokoroTTSEngine.swift */; };
+		304FF556495128542A378D21 /* ZipVoiceCloneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEF27F0E0A22C78C01C4CCF5 /* ZipVoiceCloneView.swift */; };
 		3B561AF515C954F214305088 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F1F243FC767444F6C06A65 /* Theme.swift */; };
 		3EDC4CF95AC99CF172B328AB /* PocketQwen4App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */; };
 		4405A029D5CBB36E07A1BBE1 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */; };
@@ -19,7 +20,10 @@
 		80665CC73EE752FCC484DE29 /* ChatViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B4043A40A6E20E2DDEB664 /* ChatViewModel.swift */; };
 		915261F8DFA425E16D304A26 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F3756C21DC490DB3B7A07A0 /* AppSettings.swift */; };
 		9F9376E9316FE96D90F635B6 /* TavernStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835118CBE33ABCF015C92080 /* TavernStore.swift */; };
+		A2B10B9320CB5A98CCA6F7D5 /* BZ2Decompressor.c in Sources */ = {isa = PBXBuildFile; fileRef = 2B31027DCDC8B24C856C7701 /* BZ2Decompressor.c */; };
+		B59ADD4D49970A4DECCB409C /* ZipVoiceTTSEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A7ACE1FC2EC80970D4AA96 /* ZipVoiceTTSEngine.swift */; };
 		B7677EBC2B7B2DEB876B19C1 /* PocketQwen in Frameworks */ = {isa = PBXBuildFile; productRef = 0AAF5DED84FB962AAD6E2D26 /* PocketQwen */; };
+		C71618F3030B38BBCDCC96F9 /* libbz2.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 523FDDEC399792A57FAF8010 /* libbz2.tbd */; };
 		CA27D12454B4F2CCCD4679EB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */; };
 		CB048F0FA5B7C15B38E03476 /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D5795A312B9FED25E76518 /* VoiceManager.swift */; };
 		D0F09747370F080DC21BDFCB /* OpenAIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */; };
@@ -31,11 +35,14 @@
 /* Begin PBXFileReference section */
 		0EB83E98A8763E6638589914 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		10B4043A40A6E20E2DDEB664 /* ChatViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewModel.swift; sourceTree = "<group>"; };
+		2B31027DCDC8B24C856C7701 /* BZ2Decompressor.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = BZ2Decompressor.c; sourceTree = "<group>"; };
 		2F6DEDED3688086AE5DD2D68 /* TavernWorkshopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TavernWorkshopView.swift; sourceTree = "<group>"; };
 		31E47CAADADC3360C0E2385D /* ModelManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelManager.swift; sourceTree = "<group>"; };
 		4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PocketQwen4App.swift; sourceTree = "<group>"; };
 		4FB89CCE64B43F35ABF46D0C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		523FDDEC399792A57FAF8010 /* libbz2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libbz2.tbd; path = usr/lib/libbz2.tbd; sourceTree = SDKROOT; };
 		52F1F243FC767444F6C06A65 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		6122B4EAF0BE475E548B9550 /* PocketQwen4-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "PocketQwen4-Bridging-Header.h"; sourceTree = "<group>"; };
 		78D5795A312B9FED25E76518 /* VoiceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceManager.swift; sourceTree = "<group>"; };
 		7AF485C18031693F7BD5C871 /* PocketQwen4.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PocketQwen4.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7F3756C21DC490DB3B7A07A0 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
@@ -43,10 +50,12 @@
 		835118CBE33ABCF015C92080 /* TavernStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TavernStore.swift; sourceTree = "<group>"; };
 		84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		8B74F95890D83CF3B2FD40ED /* HFDownloaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFDownloaderView.swift; sourceTree = "<group>"; };
+		AEF27F0E0A22C78C01C4CCF5 /* ZipVoiceCloneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipVoiceCloneView.swift; sourceTree = "<group>"; };
 		B388C46C1D2AE3F23751DBF8 /* HFModelDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFModelDownloader.swift; sourceTree = "<group>"; };
 		B8690B7243AC77B5CD6EEC55 /* KokoroTTSEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KokoroTTSEngine.swift; sourceTree = "<group>"; };
 		BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIClient.swift; sourceTree = "<group>"; };
 		D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
+		F2A7ACE1FC2EC80970D4AA96 /* ZipVoiceTTSEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipVoiceTTSEngine.swift; sourceTree = "<group>"; };
 		F66B71C29AE76161752552C6 /* ConversationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -57,6 +66,7 @@
 			files = (
 				B7677EBC2B7B2DEB876B19C1 /* PocketQwen in Frameworks */,
 				EB98907D994C16B995E11A0E /* sherpa-onnx in Frameworks */,
+				C71618F3030B38BBCDCC96F9 /* libbz2.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -71,10 +81,19 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		2572E58EC7573F51E15C5A5E /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				523FDDEC399792A57FAF8010 /* libbz2.tbd */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		7342D91BED42AC48264D7ACF /* Sources */ = {
 			isa = PBXGroup;
 			children = (
 				7F3756C21DC490DB3B7A07A0 /* AppSettings.swift */,
+				2B31027DCDC8B24C856C7701 /* BZ2Decompressor.c */,
 				D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */,
 				10B4043A40A6E20E2DDEB664 /* ChatViewModel.swift */,
 				84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */,
@@ -84,12 +103,15 @@
 				B8690B7243AC77B5CD6EEC55 /* KokoroTTSEngine.swift */,
 				31E47CAADADC3360C0E2385D /* ModelManager.swift */,
 				BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */,
+				6122B4EAF0BE475E548B9550 /* PocketQwen4-Bridging-Header.h */,
 				4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */,
 				4FB89CCE64B43F35ABF46D0C /* SettingsView.swift */,
 				835118CBE33ABCF015C92080 /* TavernStore.swift */,
 				2F6DEDED3688086AE5DD2D68 /* TavernWorkshopView.swift */,
 				52F1F243FC767444F6C06A65 /* Theme.swift */,
 				78D5795A312B9FED25E76518 /* VoiceManager.swift */,
+				AEF27F0E0A22C78C01C4CCF5 /* ZipVoiceCloneView.swift */,
+				F2A7ACE1FC2EC80970D4AA96 /* ZipVoiceTTSEngine.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -108,6 +130,7 @@
 				0EB83E98A8763E6638589914 /* Assets.xcassets */,
 				A0F91526CCA73121DCEE90E6 /* Packages */,
 				7342D91BED42AC48264D7ACF /* Sources */,
+				2572E58EC7573F51E15C5A5E /* Frameworks */,
 				13717B42CD6A5B57A52E234C /* Products */,
 			);
 			sourceTree = "<group>";
@@ -187,6 +210,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				915261F8DFA425E16D304A26 /* AppSettings.swift in Sources */,
+				A2B10B9320CB5A98CCA6F7D5 /* BZ2Decompressor.c in Sources */,
 				4405A029D5CBB36E07A1BBE1 /* CameraPicker.swift in Sources */,
 				80665CC73EE752FCC484DE29 /* ChatViewModel.swift in Sources */,
 				CA27D12454B4F2CCCD4679EB /* ContentView.swift in Sources */,
@@ -202,6 +226,8 @@
 				44BD5B7A59AF63544B5B335D /* TavernWorkshopView.swift in Sources */,
 				3B561AF515C954F214305088 /* Theme.swift in Sources */,
 				CB048F0FA5B7C15B38E03476 /* VoiceManager.swift in Sources */,
+				304FF556495128542A378D21 /* ZipVoiceCloneView.swift in Sources */,
+				B59ADD4D49970A4DECCB409C /* ZipVoiceTTSEngine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -279,6 +305,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.pocketqwen4;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "Sources/PocketQwen4-Bridging-Header.h";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -362,6 +389,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.pocketqwen4;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "Sources/PocketQwen4-Bridging-Header.h";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
