@@ -28,8 +28,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: 灵穹
-        CFBundleShortVersionString: "1.7.0"
-        CFBundleVersion: "16"
+        CFBundleShortVersionString: "1.7.1"
+        CFBundleVersion: "17"
         LSRequiresIPhoneOS: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

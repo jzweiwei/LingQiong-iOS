@@ -4,6 +4,17 @@
 
 ---
 
+## [v1.7.1] - 2026-12-11
+
+### 新增
+* **原生支持 Fish Audio (`https://api.fish.audio/v1/tts`) 云端 TTS 与音色拉取**（`OpenAIClient.swift` / `AppSettings.swift`）：
+  * 自动识别 `fish.audio` 端点（支持直接粘贴 `https://api.fish.audio/v1/tts` 或 `https://api.fish.audio`），无需手动改协议；
+  * 点击「拉取模型」校验 API Key 并列出 Fish Audio 引擎模型（`s3-pro-free`、`s3-pro`、`s2-pro`、`s2.1-pro`、`drama-3`、`s1`）；
+  * 点击「读取音色」自动调用 `GET /model` 拉取**你的私有克隆音色**与热门中文音色列表，按中文标题点选后自动填入 32 位 `reference_id`；
+  * 合成走原生 `POST /v1/tts`（带 `model` 请求头、语速 `prosody.speed` 与 MP3 输出），支持试听与边聊边流式朗读。
+
+---
+
 ## [v1.7.0] - 2026-12-11
 
 ### 精简瘦身与温控优化

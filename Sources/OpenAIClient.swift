@@ -59,6 +59,25 @@ struct OpenAIClient: Sendable {
         return url
     }
 
+    private static func isFishAudioHost(_ baseURL: String) -> Bool {
+        baseURL.lowercased().contains("fish.audio")
+    }
+
+    private static func fishAudioOrigin(baseURL: String) -> String {
+        var cleaned = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleaned.hasSuffix("/") { cleaned.removeLast() }
+        if !cleaned.hasPrefix("http://") && !cleaned.hasPrefix("https://") {
+            cleaned = "https://" + cleaned
+        }
+        if let url = URL(string: cleaned), let scheme = url.scheme, let host = url.host {
+            if let port = url.port {
+                return "\(scheme)://\(host):\(port)"
+            }
+            return "\(scheme)://\(host)"
+        }
+        return "https://api.fish.audio"
+    }
+
     private static func isGeminiNativeHost(_ baseURL: String) -> Bool {
         let lower = baseURL.lowercased()
         return lower.contains("generativelanguage.googleapis.com") && !lower.contains("/openai")
@@ -82,6 +101,24 @@ struct OpenAIClient: Sendable {
     static func fetchModels(baseURL: String, apiKey: String) async throws -> [String] {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw OpenAIClientError.missingAPIKey }
+
+        // Fish Audio uses engine names in `model` header (s3-pro-free / s3-pro / s2-pro ...) and `/model` for voices.
+        // Validate the API key against GET /model?page_size=1 and return supported engine models.
+        if isFishAudioHost(baseURL) {
+            let origin = fishAudioOrigin(baseURL: baseURL)
+            guard let url = URL(string: "\(origin)/model?page_size=1") else {
+                throw OpenAIClientError.invalidURL
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 15
+            req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw OpenAIClientError.httpError(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+            }
+            return ["s3-pro-free", "s3-pro", "s2-pro", "s2.1-pro", "drama-3", "s1"]
+        }
 
         if isGeminiNativeHost(baseURL) {
             let root = geminiRootURL(baseURL: baseURL)
@@ -136,6 +173,51 @@ struct OpenAIClient: Sendable {
 
         let lowerURL = baseURL.lowercased()
         let lowerModel = model.lowercased()
+
+        // 0. Fish Audio: GET /model (both user's own voices + popular Chinese voices)
+        if isFishAudioHost(baseURL) {
+            let origin = fishAudioOrigin(baseURL: baseURL)
+            var collected: [RemoteVoiceOption] = []
+            var seen = Set<String>()
+
+            // Fetch user's own cloned/created voices first
+            if let selfURL = URL(string: "\(origin)/model?self=true&page_size=50") {
+                var req = URLRequest(url: selfURL)
+                req.httpMethod = "GET"
+                req.timeoutInterval = 15
+                req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+                if let (data, response) = try? await URLSession.shared.data(for: req),
+                   let http = response as? HTTPURLResponse,
+                   (200...299).contains(http.statusCode) {
+                    for v in parseFishAudioVoicesJSON(data, prefixTag: "我的音色") where seen.insert(v.id).inserted {
+                        collected.append(v)
+                    }
+                }
+            }
+
+            // Fetch popular public Chinese voices
+            if let pubURL = URL(string: "\(origin)/model?language=zh&page_size=50&sort_by=task_count") {
+                var req = URLRequest(url: pubURL)
+                req.httpMethod = "GET"
+                req.timeoutInterval = 18
+                req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+                let (data, response) = try await URLSession.shared.data(for: req)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    if collected.isEmpty {
+                        throw OpenAIClientError.httpError(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+                    }
+                } else {
+                    for v in parseFishAudioVoicesJSON(data, prefixTag: nil) where seen.insert(v.id).inserted {
+                        collected.append(v)
+                    }
+                }
+            }
+
+            if !collected.isEmpty {
+                return (collected, "已从 Fish Audio 读取 \(collected.count) 个音色（点选自动填入 reference_id）")
+            }
+            return ([], "未读取到 Fish Audio 音色，请手动填入 32 位 reference_id（或留空使用默认音色）")
+        }
 
         // 1. Google Gemini Voices API: GET /v1beta/voices
         if lowerURL.contains("generativelanguage.googleapis.com") || lowerModel.contains("gemini") {
@@ -206,6 +288,27 @@ struct OpenAIClient: Sendable {
         }
 
         return ([], "该服务端未提供标准音色列表接口，请直接手动输入音色名（输入后会自动记住）")
+    }
+
+    private static func parseFishAudioVoicesJSON(_ data: Data, prefixTag: String?) -> [RemoteVoiceOption] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = root["items"] as? [[String: Any]] else {
+            return []
+        }
+        var out: [RemoteVoiceOption] = []
+        for item in items {
+            let id = (item["_id"] as? String) ?? (item["id"] as? String) ?? ""
+            guard !id.isEmpty else { continue }
+            let title = (item["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? id
+            let author = (item["author"] as? [String: Any])?["nickname"] as? String ?? ""
+            let langs = (item["languages"] as? [String])?.joined(separator: "/") ?? ""
+            var metaParts: [String] = []
+            if let prefixTag { metaParts.append(prefixTag) }
+            if !author.isEmpty { metaParts.append(author) }
+            if !langs.isEmpty { metaParts.append(langs) }
+            out.append(RemoteVoiceOption(id: id, label: title, detail: metaParts.joined(separator: " · ")))
+        }
+        return out
     }
 
     private static func parseVoicesJSON(_ data: Data) -> [RemoteVoiceOption] {
@@ -431,6 +534,8 @@ struct OpenAIClient: Sendable {
 
         let resolvedProtocol: OnlineTTSProtocol
         switch protocolMode {
+        case .fishAudio:
+            resolvedProtocol = .fishAudio
         case .geminiTTS:
             resolvedProtocol = .geminiTTS
         case .chatAudio:
@@ -438,7 +543,9 @@ struct OpenAIClient: Sendable {
         case .standardSpeech:
             resolvedProtocol = .standardSpeech
         case .auto:
-            if lowerURL.contains("generativelanguage.googleapis.com") || lowerModel.contains("gemini") {
+            if isFishAudioHost(baseURL) || lowerModel.hasPrefix("s3-pro") || lowerModel.hasPrefix("s2-pro") || lowerModel == "drama-3" {
+                resolvedProtocol = .fishAudio
+            } else if lowerURL.contains("generativelanguage.googleapis.com") || lowerModel.contains("gemini") {
                 resolvedProtocol = .geminiTTS
             } else if lowerURL.contains("xiaomimimo")
                         || lowerModel.contains("mimo")
@@ -450,6 +557,15 @@ struct OpenAIClient: Sendable {
         }
 
         switch resolvedProtocol {
+        case .fishAudio:
+            return try await synthesizeViaFishAudio(
+                baseURL: baseURL,
+                apiKey: key,
+                model: model,
+                voice: voice,
+                input: input,
+                speed: speed
+            )
         case .geminiTTS:
             return try await synthesizeViaGeminiTTS(
                 baseURL: baseURL,
@@ -676,6 +792,53 @@ struct OpenAIClient: Sendable {
             return decoded
         }
         return wrapPCM16AsWAV(pcmData: decoded, sampleRate: 24000, channels: 1)
+    }
+
+    /// Fish Audio REST TTS: POST https://api.fish.audio/v1/tts with `model` header and JSON body.
+    private static func synthesizeViaFishAudio(
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        voice: String,
+        input: String,
+        speed: Double
+    ) async throws -> Data {
+        let origin = fishAudioOrigin(baseURL: baseURL)
+        guard let url = URL(string: "\(origin)/v1/tts") else {
+            throw OpenAIClientError.invalidURL
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 35
+        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let engineModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        req.setValue(engineModel.isEmpty ? "s3-pro-free" : engineModel, forHTTPHeaderField: "model")
+
+        var payload: [String: Any] = [
+            "text": input,
+            "format": "mp3",
+            "mp3_bitrate": 128,
+            "normalize": true,
+            "prosody": [
+                "speed": min(max(speed, 0.5), 2.0),
+            ],
+        ]
+        let refID = voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !refID.isEmpty {
+            payload["reference_id"] = refID
+        }
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw OpenAIClientError.httpError(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+        }
+        guard !data.isEmpty else {
+            throw OpenAIClientError.httpError(500, "Fish Audio 返回空音频")
+        }
+        return data
     }
 
     private static func wrapPCM16AsWAV(pcmData: Data, sampleRate: UInt32, channels: UInt16) -> Data {

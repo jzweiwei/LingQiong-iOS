@@ -39,6 +39,7 @@ enum OnlineTTSProtocol: String, CaseIterable, Identifiable {
     case standardSpeech = "speech"
     case chatAudio = "chat_audio"
     case geminiTTS = "gemini_tts"
+    case fishAudio = "fish_audio"
 
     var id: String { rawValue }
     var label: String {
@@ -47,6 +48,7 @@ enum OnlineTTSProtocol: String, CaseIterable, Identifiable {
         case .standardSpeech: return "标准 /audio/speech"
         case .chatAudio: return "小米 MiMo / Chat Audio"
         case .geminiTTS: return "Google Gemini TTS"
+        case .fishAudio: return "Fish Audio (/v1/tts)"
         }
     }
 }

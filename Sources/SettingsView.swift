@@ -614,7 +614,7 @@ struct SettingsTabView: View {
                 .font(.caption)
         }
 
-        TextField("TTS 端点 (小米 MiMo / Gemini / OpenAI)", text: $draftTTSURL)
+        TextField("TTS 端点 (Fish Audio / 小米 / Gemini / OpenAI)", text: $draftTTSURL)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .keyboardType(.URL)
