@@ -11,12 +11,14 @@
 		3B561AF515C954F214305088 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F1F243FC767444F6C06A65 /* Theme.swift */; };
 		3EDC4CF95AC99CF172B328AB /* PocketQwen4App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */; };
 		4405A029D5CBB36E07A1BBE1 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */; };
+		44BD5B7A59AF63544B5B335D /* TavernWorkshopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F6DEDED3688086AE5DD2D68 /* TavernWorkshopView.swift */; };
 		484B90990FFE2FF394BE67CC /* HFDownloaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B74F95890D83CF3B2FD40ED /* HFDownloaderView.swift */; };
 		5FA3232619F9359B886E585B /* HFModelDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B388C46C1D2AE3F23751DBF8 /* HFModelDownloader.swift */; };
 		64B65432DBD64FEDE0A67EC2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0EB83E98A8763E6638589914 /* Assets.xcassets */; };
 		71061D7BE682D96EF431F3FE /* ConversationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F66B71C29AE76161752552C6 /* ConversationStore.swift */; };
 		80665CC73EE752FCC484DE29 /* ChatViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B4043A40A6E20E2DDEB664 /* ChatViewModel.swift */; };
 		915261F8DFA425E16D304A26 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F3756C21DC490DB3B7A07A0 /* AppSettings.swift */; };
+		9F9376E9316FE96D90F635B6 /* TavernStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835118CBE33ABCF015C92080 /* TavernStore.swift */; };
 		B7677EBC2B7B2DEB876B19C1 /* PocketQwen in Frameworks */ = {isa = PBXBuildFile; productRef = 0AAF5DED84FB962AAD6E2D26 /* PocketQwen */; };
 		CA27D12454B4F2CCCD4679EB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */; };
 		CB048F0FA5B7C15B38E03476 /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D5795A312B9FED25E76518 /* VoiceManager.swift */; };
@@ -29,6 +31,7 @@
 /* Begin PBXFileReference section */
 		0EB83E98A8763E6638589914 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		10B4043A40A6E20E2DDEB664 /* ChatViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewModel.swift; sourceTree = "<group>"; };
+		2F6DEDED3688086AE5DD2D68 /* TavernWorkshopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TavernWorkshopView.swift; sourceTree = "<group>"; };
 		31E47CAADADC3360C0E2385D /* ModelManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelManager.swift; sourceTree = "<group>"; };
 		4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PocketQwen4App.swift; sourceTree = "<group>"; };
 		4FB89CCE64B43F35ABF46D0C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -37,6 +40,7 @@
 		7AF485C18031693F7BD5C871 /* PocketQwen4.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PocketQwen4.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7F3756C21DC490DB3B7A07A0 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		81DC7500B1BB9CFE065EBCE7 /* PocketQwen */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PocketQwen; path = Packages/PocketQwen; sourceTree = SOURCE_ROOT; };
+		835118CBE33ABCF015C92080 /* TavernStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TavernStore.swift; sourceTree = "<group>"; };
 		84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		8B74F95890D83CF3B2FD40ED /* HFDownloaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFDownloaderView.swift; sourceTree = "<group>"; };
 		B388C46C1D2AE3F23751DBF8 /* HFModelDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFModelDownloader.swift; sourceTree = "<group>"; };
@@ -82,6 +86,8 @@
 				BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */,
 				4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */,
 				4FB89CCE64B43F35ABF46D0C /* SettingsView.swift */,
+				835118CBE33ABCF015C92080 /* TavernStore.swift */,
+				2F6DEDED3688086AE5DD2D68 /* TavernWorkshopView.swift */,
 				52F1F243FC767444F6C06A65 /* Theme.swift */,
 				78D5795A312B9FED25E76518 /* VoiceManager.swift */,
 			);
@@ -192,6 +198,8 @@
 				D0F09747370F080DC21BDFCB /* OpenAIClient.swift in Sources */,
 				3EDC4CF95AC99CF172B328AB /* PocketQwen4App.swift in Sources */,
 				F405FAF03D680FE7F3DE265C /* SettingsView.swift in Sources */,
+				9F9376E9316FE96D90F635B6 /* TavernStore.swift in Sources */,
+				44BD5B7A59AF63544B5B335D /* TavernWorkshopView.swift in Sources */,
 				3B561AF515C954F214305088 /* Theme.swift in Sources */,
 				CB048F0FA5B7C15B38E03476 /* VoiceManager.swift in Sources */,
 			);

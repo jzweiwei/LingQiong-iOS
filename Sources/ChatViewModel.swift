@@ -9,6 +9,11 @@ final class ChatViewModel: ObservableObject {
     @Published var activeConversationID: UUID
     @Published var messages: [ChatBubble] = []
 
+    // Optional Roleplay / Tavern state bound to the active conversation (nil = standard AI chat)
+    @Published var activeRoleplayCardID: UUID?
+    @Published var activeStatusBarEnabled: Bool = false
+    @Published var activeNovelLayout: Bool = false
+
     @Published var inputText: String = ""
     @Published var pendingMediaFilename: String?
     @Published var pendingImagePreview: UIImage?
@@ -30,11 +35,17 @@ final class ChatViewModel: ObservableObject {
             self.conversations = loaded
             self.activeConversationID = first.id
             self.messages = first.messages
+            self.activeRoleplayCardID = first.roleplayCardID
+            self.activeStatusBarEnabled = first.statusBarEnabled ?? false
+            self.activeNovelLayout = first.novelLayout ?? false
         } else {
             let fresh = ConversationRecord()
             self.conversations = [fresh]
             self.activeConversationID = fresh.id
             self.messages = []
+            self.activeRoleplayCardID = nil
+            self.activeStatusBarEnabled = false
+            self.activeNovelLayout = false
         }
     }
 
@@ -63,8 +74,63 @@ final class ChatViewModel: ObservableObject {
         conversations.insert(fresh, at: 0)
         activeConversationID = fresh.id
         messages = []
+        activeRoleplayCardID = nil
+        activeStatusBarEnabled = false
+        activeNovelLayout = false
         lastStatsText = ""
         ConversationStore.saveAll(conversations)
+    }
+
+    func startRoleplayConversation(
+        card: RoleplayCharacterCard,
+        tavernStore: TavernStore,
+        voiceManager: VoiceManager? = nil
+    ) {
+        stopGeneration(voiceManager: voiceManager)
+        persistCurrentConversation()
+
+        var initialMessages: [ChatBubble] = []
+        let opening = TavernPromptAssembler.expandMacros(
+            card.firstMessage.trimmingCharacters(in: .whitespacesAndNewlines),
+            charName: card.name,
+            userName: tavernStore.userPersona.name
+        )
+        if !opening.isEmpty {
+            initialMessages.append(ChatBubble(role: .assistant, text: opening, swipes: [opening], activeSwipeIndex: 0))
+        }
+
+        let fresh = ConversationRecord(
+            title: "🎭 \(card.name)",
+            messages: initialMessages,
+            roleplayCardID: card.id,
+            statusBarEnabled: card.statusBarEnabled,
+            novelLayout: false
+        )
+        conversations.insert(fresh, at: 0)
+        activeConversationID = fresh.id
+        messages = initialMessages
+        activeRoleplayCardID = card.id
+        activeStatusBarEnabled = card.statusBarEnabled
+        activeNovelLayout = false
+        lastStatsText = ""
+        ConversationStore.saveAll(conversations)
+        showToast("已开启角色扮演：\(card.name)")
+    }
+
+    func exitRoleplayMode(voiceManager: VoiceManager? = nil) {
+        createNewConversation(voiceManager: voiceManager)
+        showToast("已回到标准 AI 对话模式")
+    }
+
+    func toggleActiveStatusBar() {
+        activeStatusBarEnabled.toggle()
+        persistCurrentConversation()
+        showToast(activeStatusBarEnabled ? "已开启轻量状态栏（自动剥离历史防膨胀）" : "已关闭轻量状态栏")
+    }
+
+    func toggleActiveNovelLayout() {
+        activeNovelLayout.toggle()
+        persistCurrentConversation()
     }
 
     func selectConversation(_ record: ConversationRecord, voiceManager: VoiceManager? = nil) {
@@ -73,6 +139,9 @@ final class ChatViewModel: ObservableObject {
         persistCurrentConversation()
         activeConversationID = record.id
         messages = record.messages
+        activeRoleplayCardID = record.roleplayCardID
+        activeStatusBarEnabled = record.statusBarEnabled ?? false
+        activeNovelLayout = record.novelLayout ?? false
         lastStatsText = record.messages.last(where: { $0.statsLine != nil })?.statsLine ?? ""
     }
 
@@ -83,11 +152,17 @@ final class ChatViewModel: ObservableObject {
             conversations = [fresh]
             activeConversationID = fresh.id
             messages = []
+            activeRoleplayCardID = nil
+            activeStatusBarEnabled = false
+            activeNovelLayout = false
         } else if activeConversationID == record.id {
             stopGeneration(voiceManager: voiceManager)
             let next = conversations[0]
             activeConversationID = next.id
             messages = next.messages
+            activeRoleplayCardID = next.roleplayCardID
+            activeStatusBarEnabled = next.statusBarEnabled ?? false
+            activeNovelLayout = next.novelLayout ?? false
         }
         ConversationStore.saveAll(conversations)
     }
@@ -96,13 +171,16 @@ final class ChatViewModel: ObservableObject {
         stopGeneration(voiceManager: voiceManager)
         messages.removeAll()
         lastStatsText = ""
-        persistCurrentConversation(resetTitle: true)
+        persistCurrentConversation(resetTitle: activeRoleplayCardID == nil)
     }
 
     private func persistCurrentConversation(resetTitle: Bool = false) {
         guard let idx = conversations.firstIndex(where: { $0.id == activeConversationID }) else { return }
         conversations[idx].messages = messages
         conversations[idx].updatedAt = Date()
+        conversations[idx].roleplayCardID = activeRoleplayCardID
+        conversations[idx].statusBarEnabled = activeStatusBarEnabled
+        conversations[idx].novelLayout = activeNovelLayout
         if resetTitle {
             conversations[idx].title = "新对话"
         } else if conversations[idx].title == "新对话",
@@ -112,6 +190,84 @@ final class ChatViewModel: ObservableObject {
         }
         conversations.sort { $0.updatedAt > $1.updatedAt }
         ConversationStore.saveAll(conversations)
+    }
+
+    // MARK: - Message Actions (Edit / Swipe / Rewind / Speak)
+
+    func editMessage(id: UUID, newText: String) {
+        guard let idx = messages.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        messages[idx].text = trimmed
+        if var swipes = messages[idx].swipes, !swipes.isEmpty {
+            let cur = min(max(messages[idx].activeSwipeIndex ?? (swipes.count - 1), 0), swipes.count - 1)
+            swipes[cur] = trimmed
+            messages[idx].swipes = swipes
+            messages[idx].activeSwipeIndex = cur
+        }
+        persistCurrentConversation()
+        showToast("已修改楼层内容")
+    }
+
+    func switchSwipe(messageID: UUID, delta: Int) {
+        guard !isGenerating,
+              let idx = messages.firstIndex(where: { $0.id == messageID }),
+              let swipes = messages[idx].swipes,
+              swipes.count > 1 else { return }
+        let current = messages[idx].activeSwipeIndex ?? (swipes.count - 1)
+        let next = (current + delta + swipes.count) % swipes.count
+        messages[idx].activeSwipeIndex = next
+        messages[idx].text = swipes[next]
+        persistCurrentConversation()
+    }
+
+    func rewindToMessage(id: UUID, voiceManager: VoiceManager? = nil) {
+        stopGeneration(voiceManager: voiceManager)
+        guard let idx = messages.firstIndex(where: { $0.id == id }) else { return }
+        if idx + 1 < messages.count {
+            messages.removeSubrange((idx + 1)...)
+            persistCurrentConversation()
+            showToast("已回溯至该楼层")
+        }
+    }
+
+    func speakMessage(
+        _ bubble: ChatBubble,
+        settings: AppSettings,
+        tavernStore: TavernStore?,
+        voiceManager: VoiceManager
+    ) {
+        let cfg = makeTTSConfig(settings: settings, tavernStore: tavernStore, voiceManager: voiceManager)
+        voiceManager.speakFullText(bubble.text, config: cfg)
+    }
+
+    private func makeTTSConfig(
+        settings: AppSettings,
+        tavernStore: TavernStore?,
+        voiceManager: VoiceManager
+    ) -> TTSConfig {
+        let card = tavernStore?.character(for: activeRoleplayCardID)
+        return voiceManager.makeConfig(
+            from: settings,
+            onlineVoiceOverride: card?.preferredOnlineVoice,
+            kokoroSpeakerOverride: card?.preferredKokoroSpeakerID
+        )
+    }
+
+    private func effectiveSystemPrompt(
+        settings: AppSettings,
+        tavernStore: TavernStore?,
+        historySlice: [ChatBubble]
+    ) -> String {
+        let card = tavernStore?.character(for: activeRoleplayCardID)
+        return TavernPromptAssembler.buildSystemPrompt(
+            baseSystemPrompt: settings.systemPrompt,
+            character: card,
+            persona: tavernStore?.userPersona ?? .defaultPersona,
+            lorebook: tavernStore?.lorebook ?? [],
+            recentMessages: historySlice,
+            statusBarEnabled: activeStatusBarEnabled
+        )
     }
 
     // MARK: - Local Engine Lifecycle
@@ -181,6 +337,7 @@ final class ChatViewModel: ObservableObject {
     func sendMessage(
         modelManager: ModelManager,
         settings: AppSettings,
+        tavernStore: TavernStore? = nil,
         voiceManager: VoiceManager? = nil,
         fromVoiceInput: Bool = false
     ) {
@@ -198,16 +355,100 @@ final class ChatViewModel: ObservableObject {
         }
 
         if settings.backendMode == .cloud {
-            sendCloudMessage(trimmed: trimmed, settings: settings, voiceManager: voiceManager, fromVoiceInput: fromVoiceInput)
+            sendCloudMessage(trimmed: trimmed, settings: settings, tavernStore: tavernStore, voiceManager: voiceManager, fromVoiceInput: fromVoiceInput)
         } else {
-            sendLocalMessage(trimmed: trimmed, modelManager: modelManager, settings: settings, voiceManager: voiceManager, fromVoiceInput: fromVoiceInput)
+            sendLocalMessage(trimmed: trimmed, modelManager: modelManager, settings: settings, tavernStore: tavernStore, voiceManager: voiceManager, fromVoiceInput: fromVoiceInput)
         }
+    }
+
+    /// Regenerates an assistant message and stores all versions in `swipes` so the user can flip between them.
+    func regenerateAssistantMessage(
+        id: UUID,
+        modelManager: ModelManager,
+        settings: AppSettings,
+        tavernStore: TavernStore? = nil,
+        voiceManager: VoiceManager? = nil
+    ) {
+        guard !isGenerating, !isPreparing,
+              let targetIdx = messages.firstIndex(where: { $0.id == id && $0.role == .assistant }) else { return }
+
+        if settings.backendMode == .local && !modelManager.isReady {
+            showToast("请先在「模型」页选择本地 GGUF 文件")
+            return
+        }
+
+        // Preserve current version in swipes array
+        var existingSwipes = messages[targetIdx].swipes ?? (messages[targetIdx].text.isEmpty ? [] : [messages[targetIdx].text])
+        if existingSwipes.isEmpty && !messages[targetIdx].text.isEmpty {
+            existingSwipes = [messages[targetIdx].text]
+        }
+        // Trim any messages strictly after targetIdx when regenerating an earlier turn
+        if targetIdx + 1 < messages.count {
+            messages.removeSubrange((targetIdx + 1)...)
+        }
+        existingSwipes.append("")
+        let newSwipeIdx = existingSwipes.count - 1
+        messages[targetIdx].swipes = existingSwipes
+        messages[targetIdx].activeSwipeIndex = newSwipeIdx
+        messages[targetIdx].text = ""
+        messages[targetIdx].statsLine = nil
+        persistCurrentConversation()
+
+        let historySlice = Array(messages[..<targetIdx])
+        streamIntoAssistantBubble(
+            assistantID: id,
+            swipeIndex: newSwipeIdx,
+            appendToExisting: false,
+            historySlice: historySlice,
+            extraContinuationPrompt: nil,
+            currentImageURL: nil,
+            modelManager: modelManager,
+            settings: settings,
+            tavernStore: tavernStore,
+            voiceManager: voiceManager,
+            fromVoiceInput: false
+        )
+    }
+
+    /// Continues generating seamlessly onto the last assistant bubble without creating a fake user turn.
+    func continueLastAssistant(
+        modelManager: ModelManager,
+        settings: AppSettings,
+        tavernStore: TavernStore? = nil,
+        voiceManager: VoiceManager? = nil
+    ) {
+        guard !isGenerating, !isPreparing,
+              let lastIdx = messages.indices.last,
+              messages[lastIdx].role == .assistant else { return }
+
+        if settings.backendMode == .local && !modelManager.isReady {
+            showToast("请先在「模型」页选择本地 GGUF 文件")
+            return
+        }
+
+        let targetID = messages[lastIdx].id
+        let swipeIdx = messages[lastIdx].activeSwipeIndex
+        let historySlice = messages
+        streamIntoAssistantBubble(
+            assistantID: targetID,
+            swipeIndex: swipeIdx,
+            appendToExisting: true,
+            historySlice: historySlice,
+            extraContinuationPrompt: "请紧接你上一条回复的末尾自然续写，不要重复已经写过的内容，直接续写正文。",
+            currentImageURL: nil,
+            modelManager: modelManager,
+            settings: settings,
+            tavernStore: tavernStore,
+            voiceManager: voiceManager,
+            fromVoiceInput: false
+        )
     }
 
     private func sendLocalMessage(
         trimmed: String,
         modelManager: ModelManager,
         settings: AppSettings,
+        tavernStore: TavernStore?,
         voiceManager: VoiceManager?,
         fromVoiceInput: Bool
     ) {
@@ -228,22 +469,175 @@ final class ChatViewModel: ObservableObject {
         pendingImagePreview = nil
 
         messages.append(ChatBubble(role: .user, text: trimmed, mediaFilename: mediaFile))
-        let assistantBubble = ChatBubble(role: .assistant, text: "")
+        let assistantBubble = ChatBubble(role: .assistant, text: "", swipes: [""], activeSwipeIndex: 0)
         messages.append(assistantBubble)
         let assistantID = assistantBubble.id
         persistCurrentConversation()
 
-        let requestMessages = buildLocalQwenMessages(systemPrompt: settings.systemPrompt, currentImageURL: imageURL)
-        let options = settings.makeQwenOptions()
+        let historySlice = Array(messages.dropLast())
+        streamIntoAssistantBubble(
+            assistantID: assistantID,
+            swipeIndex: 0,
+            appendToExisting: false,
+            historySlice: historySlice,
+            extraContinuationPrompt: nil,
+            currentImageURL: imageURL,
+            modelManager: modelManager,
+            settings: settings,
+            tavernStore: tavernStore,
+            voiceManager: voiceManager,
+            fromVoiceInput: fromVoiceInput
+        )
+    }
+
+    private func sendCloudMessage(
+        trimmed: String,
+        settings: AppSettings,
+        tavernStore: TavernStore?,
+        voiceManager: VoiceManager?,
+        fromVoiceInput: Bool
+    ) {
+        let mediaFile = pendingMediaFilename
+        inputText = ""
+        pendingMediaFilename = nil
+        pendingImagePreview = nil
+
+        messages.append(ChatBubble(role: .user, text: trimmed, mediaFilename: mediaFile))
+        let assistantBubble = ChatBubble(role: .assistant, text: "", swipes: [""], activeSwipeIndex: 0)
+        messages.append(assistantBubble)
+        let assistantID = assistantBubble.id
+        persistCurrentConversation()
+
+        let historySlice = Array(messages.dropLast())
+        streamIntoAssistantBubble(
+            assistantID: assistantID,
+            swipeIndex: 0,
+            appendToExisting: false,
+            historySlice: historySlice,
+            extraContinuationPrompt: nil,
+            currentImageURL: nil,
+            modelManager: nil,
+            settings: settings,
+            tavernStore: tavernStore,
+            voiceManager: voiceManager,
+            fromVoiceInput: fromVoiceInput
+        )
+    }
+
+    private func streamIntoAssistantBubble(
+        assistantID: UUID,
+        swipeIndex: Int?,
+        appendToExisting: Bool,
+        historySlice: [ChatBubble],
+        extraContinuationPrompt: String?,
+        currentImageURL: URL?,
+        modelManager: ModelManager?,
+        settings: AppSettings,
+        tavernStore: TavernStore?,
+        voiceManager: VoiceManager?,
+        fromVoiceInput: Bool
+    ) {
+        let sysPrompt = effectiveSystemPrompt(settings: settings, tavernStore: tavernStore, historySlice: historySlice)
         let shouldSpeak = settings.voiceSpeakReplies || fromVoiceInput
 
         if shouldSpeak, let voiceManager {
-            voiceManager.beginAssistantSpeechStream(config: voiceManager.makeConfig(from: settings))
+            voiceManager.beginAssistantSpeechStream(
+                config: makeTTSConfig(settings: settings, tavernStore: tavernStore, voiceManager: voiceManager)
+            )
         } else {
             voiceManager?.stopSpeaking()
         }
 
         isGenerating = true
+
+        if settings.backendMode == .cloud {
+            var cloudMessages = buildCloudMessages(systemPrompt: sysPrompt, history: historySlice)
+            if let cont = extraContinuationPrompt {
+                cloudMessages.append(CloudChatMessage(role: "user", text: cont, imageBase64JPEG: nil))
+            }
+            let baseURL = settings.cloudBaseURL
+            let apiKey = settings.cloudAPIKey
+            let model = settings.cloudChatModel
+            let temp = settings.temperature
+            let topP = settings.topP
+            let maxTokens = settings.maxOutputTokens
+
+            statusText = "云端 \(model) 生成中..."
+            let start = Date()
+
+            generationTask = Task {
+                do {
+                    let full = try await OpenAIClient.streamChat(
+                        baseURL: baseURL,
+                        apiKey: apiKey,
+                        model: model,
+                        messages: cloudMessages,
+                        temperature: temp,
+                        topP: topP,
+                        maxTokens: maxTokens
+                    ) { [weak self] chunk in
+                        Task { @MainActor [weak self] in
+                            guard let self, let idx = self.messages.firstIndex(where: { $0.id == assistantID }) else { return }
+                            self.messages[idx].text.append(chunk)
+                            self.syncActiveSwipe(at: idx, swipeIndex: swipeIndex)
+                            if shouldSpeak {
+                                voiceManager?.feedAssistantToken(chunk)
+                            }
+                        }
+                    }
+
+                    let elapsed = Date().timeIntervalSince(start)
+                    let stats = String(format: "云端 %@ · %.1fs", model, elapsed)
+                    if let idx = self.messages.firstIndex(where: { $0.id == assistantID }) {
+                        if !appendToExisting && self.messages[idx].text.isEmpty {
+                            self.messages[idx].text = full
+                            if shouldSpeak { voiceManager?.feedAssistantToken(full) }
+                        }
+                        self.syncActiveSwipe(at: idx, swipeIndex: swipeIndex)
+                        self.messages[idx].statsLine = stats
+                    }
+                    self.lastStatsText = stats
+                    self.statusText = "就绪"
+                    self.persistCurrentConversation()
+                    if shouldSpeak { voiceManager?.finishAssistantSpeechStream() }
+                } catch is CancellationError {
+                    voiceManager?.stopSpeaking()
+                    self.statusText = "已停止"
+                    self.persistCurrentConversation()
+                } catch {
+                    voiceManager?.stopSpeaking()
+                    self.statusText = "云端请求失败"
+                    if let idx = self.messages.firstIndex(where: { $0.id == assistantID }) {
+                        let errText = "云端错误: \(error.localizedDescription)"
+                        if appendToExisting {
+                            self.messages[idx].text.append("\n[\(errText)]")
+                        } else {
+                            self.messages[idx].text = errText
+                        }
+                        self.syncActiveSwipe(at: idx, swipeIndex: swipeIndex)
+                    }
+                    self.persistCurrentConversation()
+                }
+                self.isGenerating = false
+            }
+            return
+        }
+
+        // Local Offline Qwen4
+        guard let modelManager else {
+            isGenerating = false
+            return
+        }
+
+        var requestMessages = buildLocalQwenMessages(
+            systemPrompt: sysPrompt,
+            history: historySlice,
+            currentImageURL: currentImageURL
+        )
+        if let cont = extraContinuationPrompt {
+            requestMessages.append(.user(cont))
+        }
+        let options = settings.makeQwenOptions()
         statusText = isModelLoaded ? "本地推理中..." : "首次加载并推理..."
 
         generationTask = Task {
@@ -253,6 +647,7 @@ final class ChatViewModel: ObservableObject {
                     Task { @MainActor [weak self] in
                         guard let self, let idx = self.messages.firstIndex(where: { $0.id == assistantID }) else { return }
                         self.messages[idx].text.append(chunk)
+                        self.syncActiveSwipe(at: idx, swipeIndex: swipeIndex)
                         self.statusText = "本地生成中..."
                         if shouldSpeak {
                             voiceManager?.feedAssistantToken(chunk)
@@ -269,10 +664,11 @@ final class ChatViewModel: ObservableObject {
                     response.contextLength
                 )
                 if let idx = self.messages.firstIndex(where: { $0.id == assistantID }) {
-                    if self.messages[idx].text.isEmpty {
+                    if !appendToExisting && self.messages[idx].text.isEmpty {
                         self.messages[idx].text = response.text
                         if shouldSpeak { voiceManager?.feedAssistantToken(response.text) }
                     }
+                    self.syncActiveSwipe(at: idx, swipeIndex: swipeIndex)
                     self.messages[idx].statsLine = stats
                 }
                 self.lastStatsText = stats
@@ -285,13 +681,20 @@ final class ChatViewModel: ObservableObject {
                 if let idx = self.messages.firstIndex(where: { $0.id == assistantID }),
                    self.messages[idx].text.isEmpty {
                     self.messages[idx].text = "[已停止]"
+                    self.syncActiveSwipe(at: idx, swipeIndex: swipeIndex)
                 }
                 self.persistCurrentConversation()
             } catch {
                 voiceManager?.stopSpeaking()
                 self.statusText = "本地推理出错"
                 if let idx = self.messages.firstIndex(where: { $0.id == assistantID }) {
-                    self.messages[idx].text = "错误: \(error.localizedDescription)"
+                    let errText = "错误: \(error.localizedDescription)"
+                    if appendToExisting {
+                        self.messages[idx].text.append("\n[\(errText)]")
+                    } else {
+                        self.messages[idx].text = errText
+                    }
+                    self.syncActiveSwipe(at: idx, swipeIndex: swipeIndex)
                 }
                 self.persistCurrentConversation()
             }
@@ -299,89 +702,12 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
-    private func sendCloudMessage(
-        trimmed: String,
-        settings: AppSettings,
-        voiceManager: VoiceManager?,
-        fromVoiceInput: Bool
-    ) {
-        let mediaFile = pendingMediaFilename
-        inputText = ""
-        pendingMediaFilename = nil
-        pendingImagePreview = nil
-
-        messages.append(ChatBubble(role: .user, text: trimmed, mediaFilename: mediaFile))
-        let assistantBubble = ChatBubble(role: .assistant, text: "")
-        messages.append(assistantBubble)
-        let assistantID = assistantBubble.id
-        persistCurrentConversation()
-
-        let cloudMessages = buildCloudMessages(systemPrompt: settings.systemPrompt)
-        let baseURL = settings.cloudBaseURL
-        let apiKey = settings.cloudAPIKey
-        let model = settings.cloudChatModel
-        let temp = settings.temperature
-        let topP = settings.topP
-        let maxTokens = settings.maxOutputTokens
-        let shouldSpeak = settings.voiceSpeakReplies || fromVoiceInput
-
-        if shouldSpeak, let voiceManager {
-            voiceManager.beginAssistantSpeechStream(config: voiceManager.makeConfig(from: settings))
-        } else {
-            voiceManager?.stopSpeaking()
-        }
-
-        isGenerating = true
-        statusText = "云端 \(model) 生成中..."
-        let start = Date()
-
-        generationTask = Task {
-            do {
-                let full = try await OpenAIClient.streamChat(
-                    baseURL: baseURL,
-                    apiKey: apiKey,
-                    model: model,
-                    messages: cloudMessages,
-                    temperature: temp,
-                    topP: topP,
-                    maxTokens: maxTokens
-                ) { [weak self] chunk in
-                    Task { @MainActor [weak self] in
-                        guard let self, let idx = self.messages.firstIndex(where: { $0.id == assistantID }) else { return }
-                        self.messages[idx].text.append(chunk)
-                        if shouldSpeak {
-                            voiceManager?.feedAssistantToken(chunk)
-                        }
-                    }
-                }
-
-                let elapsed = Date().timeIntervalSince(start)
-                let stats = String(format: "云端 %@ · %.1fs", model, elapsed)
-                if let idx = self.messages.firstIndex(where: { $0.id == assistantID }) {
-                    if self.messages[idx].text.isEmpty {
-                        self.messages[idx].text = full
-                        if shouldSpeak { voiceManager?.feedAssistantToken(full) }
-                    }
-                    self.messages[idx].statsLine = stats
-                }
-                self.lastStatsText = stats
-                self.statusText = "就绪"
-                self.persistCurrentConversation()
-                if shouldSpeak { voiceManager?.finishAssistantSpeechStream() }
-            } catch is CancellationError {
-                voiceManager?.stopSpeaking()
-                self.statusText = "已停止"
-                self.persistCurrentConversation()
-            } catch {
-                voiceManager?.stopSpeaking()
-                self.statusText = "云端请求失败"
-                if let idx = self.messages.firstIndex(where: { $0.id == assistantID }) {
-                    self.messages[idx].text = "云端错误: \(error.localizedDescription)"
-                }
-                self.persistCurrentConversation()
-            }
-            self.isGenerating = false
-        }
+    private func syncActiveSwipe(at idx: Int, swipeIndex: Int?) {
+        guard var swipes = messages[idx].swipes, !swipes.isEmpty else { return }
+        let target = min(max(swipeIndex ?? (swipes.count - 1), 0), swipes.count - 1)
+        swipes[target] = messages[idx].text
+        messages[idx].swipes = swipes
+        messages[idx].activeSwipeIndex = target
     }
 
     func generateCloudImage(prompt: String, settings: AppSettings) {
@@ -473,17 +799,21 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Prompt Builders
+    // MARK: - Prompt Builders (with automatic old [STATUS] block stripping)
 
-    private func buildLocalQwenMessages(systemPrompt: String, currentImageURL: URL?) -> [QwenMessage] {
+    private func buildLocalQwenMessages(
+        systemPrompt: String,
+        history: [ChatBubble],
+        currentImageURL: URL?
+    ) -> [QwenMessage] {
         var result: [QwenMessage] = []
         let sys = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !sys.isEmpty {
             result.append(.system(sys))
         }
 
-        let history = messages.dropLast()
         let lastUserIdx = history.lastIndex(where: { $0.role == .user })
+        let lastAssistantIdx = history.lastIndex(where: { $0.role == .assistant })
 
         for (idx, msg) in history.enumerated() {
             switch msg.role {
@@ -491,8 +821,11 @@ final class ChatViewModel: ObservableObject {
                 let img = (idx == lastUserIdx) ? currentImageURL : nil
                 result.append(.user(msg.text, image: img))
             case .assistant:
-                if !msg.text.isEmpty {
-                    result.append(.assistant(msg.text))
+                let cleaned = (idx == lastAssistantIdx && activeStatusBarEnabled)
+                    ? msg.text
+                    : TavernStatusParser.stripStatusBlocks(from: msg.text)
+                if !cleaned.isEmpty {
+                    result.append(.assistant(cleaned))
                 }
             case .systemNote:
                 continue
@@ -501,15 +834,18 @@ final class ChatViewModel: ObservableObject {
         return result
     }
 
-    private func buildCloudMessages(systemPrompt: String) -> [CloudChatMessage] {
+    private func buildCloudMessages(
+        systemPrompt: String,
+        history: [ChatBubble]
+    ) -> [CloudChatMessage] {
         var result: [CloudChatMessage] = []
         let sys = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !sys.isEmpty {
             result.append(CloudChatMessage(role: "system", text: sys, imageBase64JPEG: nil))
         }
 
-        let history = messages.dropLast()
         let lastUserIdx = history.lastIndex(where: { $0.role == .user })
+        let lastAssistantIdx = history.lastIndex(where: { $0.role == .assistant })
 
         for (idx, msg) in history.enumerated() {
             switch msg.role {
@@ -520,8 +856,11 @@ final class ChatViewModel: ObservableObject {
                 }
                 result.append(CloudChatMessage(role: "user", text: msg.text, imageBase64JPEG: b64))
             case .assistant:
-                if !msg.text.isEmpty {
-                    result.append(CloudChatMessage(role: "assistant", text: msg.text, imageBase64JPEG: nil))
+                let cleaned = (idx == lastAssistantIdx && activeStatusBarEnabled)
+                    ? msg.text
+                    : TavernStatusParser.stripStatusBlocks(from: msg.text)
+                if !cleaned.isEmpty {
+                    result.append(CloudChatMessage(role: "assistant", text: cleaned, imageBase64JPEG: nil))
                 }
             case .systemNote:
                 continue

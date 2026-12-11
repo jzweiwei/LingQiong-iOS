@@ -27,6 +27,18 @@ struct CloudChatMessage: Sendable {
     let imageBase64JPEG: String?
 }
 
+struct RemoteVoiceOption: Identifiable, Hashable, Sendable {
+    let id: String
+    let label: String
+    let detail: String
+
+    init(id: String, label: String? = nil, detail: String = "") {
+        self.id = id
+        self.label = (label?.isEmpty == false) ? label! : id
+        self.detail = detail
+    }
+}
+
 struct OpenAIClient: Sendable {
     static func endpointURL(baseURL: String, path: String) throws -> URL {
         var cleaned = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -47,9 +59,53 @@ struct OpenAIClient: Sendable {
         return url
     }
 
+    private static func isGeminiNativeHost(_ baseURL: String) -> Bool {
+        let lower = baseURL.lowercased()
+        return lower.contains("generativelanguage.googleapis.com") && !lower.contains("/openai")
+    }
+
+    private static func geminiRootURL(baseURL: String) -> String {
+        var cleaned = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleaned.hasSuffix("/") { cleaned.removeLast() }
+        if !cleaned.hasPrefix("http://") && !cleaned.hasPrefix("https://") {
+            cleaned = "https://" + cleaned
+        }
+        if let range = cleaned.range(of: "/v1beta", options: .caseInsensitive) {
+            return String(cleaned[..<range.upperBound])
+        }
+        if let range = cleaned.range(of: "/v1", options: .caseInsensitive) {
+            return String(cleaned[..<range.lowerBound]) + "/v1beta"
+        }
+        return cleaned + "/v1beta"
+    }
+
     static func fetchModels(baseURL: String, apiKey: String) async throws -> [String] {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw OpenAIClientError.missingAPIKey }
+
+        if isGeminiNativeHost(baseURL) {
+            let root = geminiRootURL(baseURL: baseURL)
+            guard let url = URL(string: "\(root)/models?pageSize=200") else {
+                throw OpenAIClientError.invalidURL
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 20
+            req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw OpenAIClientError.httpError(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+            }
+            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let models = obj["models"] as? [[String: Any]] else {
+                return []
+            }
+            return models.compactMap { item -> String? in
+                guard let raw = item["name"] as? String else { return nil }
+                return raw.hasPrefix("models/") ? String(raw.dropFirst(7)) : raw
+            }.sorted()
+        }
+
         let url = try endpointURL(baseURL: baseURL, path: "/models")
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
@@ -65,6 +121,139 @@ struct OpenAIClient: Sendable {
             return []
         }
         return list.compactMap { $0["id"] as? String }.sorted()
+    }
+
+    /// Dynamically fetches available voices from the provider endpoint.
+    /// Supports Google Gemini (`/v1beta/voices`), SiliconFlow / ElevenLabs / OpenAI-compat proxies (`/audio/voices`, `/voices`, `/audio/voice/list`),
+    /// and Xiaomi MiMo platform voice roster when the server has no `/voices` endpoint.
+    static func fetchVoices(
+        baseURL: String,
+        apiKey: String,
+        model: String
+    ) async throws -> (voices: [RemoteVoiceOption], note: String) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw OpenAIClientError.missingAPIKey }
+
+        let lowerURL = baseURL.lowercased()
+        let lowerModel = model.lowercased()
+
+        // 1. Google Gemini Voices API: GET /v1beta/voices
+        if lowerURL.contains("generativelanguage.googleapis.com") || lowerModel.contains("gemini") {
+            let root = geminiRootURL(baseURL: baseURL.contains("googleapis") ? baseURL : "https://generativelanguage.googleapis.com")
+            if let url = URL(string: "\(root)/voices?page_size=200") {
+                var req = URLRequest(url: url)
+                req.httpMethod = "GET"
+                req.timeoutInterval = 20
+                req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+                if let (data, response) = try? await URLSession.shared.data(for: req),
+                   let http = response as? HTTPURLResponse,
+                   (200...299).contains(http.statusCode) {
+                    let parsed = parseVoicesJSON(data)
+                    if !parsed.isEmpty {
+                        return (parsed, "已从 Google Gemini /v1beta/voices 读取 \(parsed.count) 个音色")
+                    }
+                }
+            }
+            // Prebuilt Gemini voice fallback if endpoint quota/version restricts listing
+            let prebuilt: [RemoteVoiceOption] = [
+                RemoteVoiceOption(id: "Kore", label: "Kore", detail: "Firm · 清晰自然"),
+                RemoteVoiceOption(id: "Puck", label: "Puck", detail: "Upbeat · 轻快活泼"),
+                RemoteVoiceOption(id: "Zephyr", label: "Zephyr", detail: "Bright · 明亮清脆"),
+                RemoteVoiceOption(id: "Aoede", label: "Aoede", detail: "Breezy · 舒缓柔和"),
+                RemoteVoiceOption(id: "Leda", label: "Leda", detail: "Youthful · 年轻女声"),
+                RemoteVoiceOption(id: "Charon", label: "Charon", detail: "Informative · 沉稳男声"),
+                RemoteVoiceOption(id: "Fenrir", label: "Fenrir", detail: "Excitable · 充满活力"),
+                RemoteVoiceOption(id: "Orus", label: "Orus", detail: "Firm · 稳重男声"),
+            ]
+            return (prebuilt, "已载入 Gemini 常用预置音色（也可手动输入自定义 voice_ ID）")
+        }
+
+        // 2. Probe common voice list endpoints on OpenAI-compatible servers
+        let candidatePaths = ["/audio/voices", "/voices", "/audio/voice/list"]
+        for path in candidatePaths {
+            guard let url = try? endpointURL(baseURL: baseURL, path: path) else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 12
+            req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            if let (data, response) = try? await URLSession.shared.data(for: req),
+               let http = response as? HTTPURLResponse,
+               (200...299).contains(http.statusCode) {
+                let parsed = parseVoicesJSON(data)
+                if !parsed.isEmpty {
+                    return (parsed, "已从 \(path) 读取 \(parsed.count) 个音色")
+                }
+            }
+        }
+
+        // 3. Xiaomi MiMo does not expose /voices REST endpoint; provide official documented voices
+        if lowerURL.contains("xiaomimimo") || lowerModel.contains("mimo") {
+            let mimoVoices: [RemoteVoiceOption] = [
+                RemoteVoiceOption(id: "mimo_default", label: "mimo_default", detail: "小米默认音色"),
+                RemoteVoiceOption(id: "茉莉", label: "茉莉", detail: "温柔知性女声"),
+                RemoteVoiceOption(id: "冰糖", label: "冰糖", detail: "清澈甜美年轻女声"),
+                RemoteVoiceOption(id: "苏打", label: "苏打", detail: "阳光活力年轻男声"),
+                RemoteVoiceOption(id: "白桦", label: "白桦", detail: "沉稳磁性成熟男声"),
+                RemoteVoiceOption(id: "Mia", label: "Mia", detail: "Bright English Female"),
+                RemoteVoiceOption(id: "Chloe", label: "Chloe", detail: "Warm English Female"),
+                RemoteVoiceOption(id: "Milo", label: "Milo", detail: "Friendly English Male"),
+                RemoteVoiceOption(id: "Dean", label: "Dean", detail: "Deep English Male"),
+            ]
+            if lowerModel.contains("voicedesign") {
+                return (mimoVoices, "提示：voicedesign 模型可留空音色，直接在「语气风格指令」描述声音特征")
+            }
+            return (mimoVoices, "小米接口未暴露 /voices 端点，已自动载入 MiMo 平台官方音色")
+        }
+
+        return ([], "该服务端未提供标准音色列表接口，请直接手动输入音色名（输入后会自动记住）")
+    }
+
+    private static func parseVoicesJSON(_ data: Data) -> [RemoteVoiceOption] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        let items: [Any]
+        if let arr = root as? [Any] {
+            items = arr
+        } else if let dict = root as? [String: Any] {
+            if let v = dict["voices"] as? [Any] {
+                items = v
+            } else if let v = dict["data"] as? [Any] {
+                items = v
+            } else if let v = dict["result"] as? [Any] {
+                items = v
+            } else if let v = dict["results"] as? [Any] {
+                items = v
+            } else {
+                return []
+            }
+        } else {
+            return []
+        }
+
+        var seen = Set<String>()
+        var out: [RemoteVoiceOption] = []
+        for item in items {
+            if let str = item as? String, !str.isEmpty, seen.insert(str).inserted {
+                out.append(RemoteVoiceOption(id: str))
+            } else if let obj = item as? [String: Any] {
+                let id = (obj["id"] as? String)
+                    ?? (obj["voice_id"] as? String)
+                    ?? (obj["uri"] as? String)
+                    ?? (obj["voice"] as? String)
+                    ?? (obj["name"] as? String)
+                    ?? ""
+                guard !id.isEmpty, seen.insert(id).inserted else { continue }
+                let display = (obj["display_name"] as? String)
+                    ?? (obj["customName"] as? String)
+                    ?? (obj["name"] as? String)
+                    ?? id
+                let lang = (obj["language_code"] as? String)
+                    ?? (obj["language"] as? String)
+                    ?? ""
+                let desc = (obj["description"] as? String) ?? lang
+                out.append(RemoteVoiceOption(id: id, label: display, detail: desc))
+            }
+        }
+        return out
     }
 
     static func streamChat(
@@ -239,19 +428,38 @@ struct OpenAIClient: Sendable {
 
         let lowerURL = baseURL.lowercased()
         let lowerModel = model.lowercased()
-        let preferChatAudio: Bool
+
+        let resolvedProtocol: OnlineTTSProtocol
         switch protocolMode {
+        case .geminiTTS:
+            resolvedProtocol = .geminiTTS
         case .chatAudio:
-            preferChatAudio = true
+            resolvedProtocol = .chatAudio
         case .standardSpeech:
-            preferChatAudio = false
+            resolvedProtocol = .standardSpeech
         case .auto:
-            preferChatAudio = lowerURL.contains("xiaomimimo")
-                || lowerModel.contains("mimo")
-                || lowerModel.contains("audio-preview")
+            if lowerURL.contains("generativelanguage.googleapis.com") || lowerModel.contains("gemini") {
+                resolvedProtocol = .geminiTTS
+            } else if lowerURL.contains("xiaomimimo")
+                        || lowerModel.contains("mimo")
+                        || lowerModel.contains("audio-preview") {
+                resolvedProtocol = .chatAudio
+            } else {
+                resolvedProtocol = .standardSpeech
+            }
         }
 
-        if preferChatAudio {
+        switch resolvedProtocol {
+        case .geminiTTS:
+            return try await synthesizeViaGeminiTTS(
+                baseURL: baseURL,
+                apiKey: key,
+                model: model,
+                voice: voice,
+                input: input,
+                styleInstruction: styleInstruction
+            )
+        case .chatAudio:
             return try await synthesizeViaChatAudio(
                 baseURL: baseURL,
                 apiKey: key,
@@ -260,27 +468,26 @@ struct OpenAIClient: Sendable {
                 input: input,
                 styleInstruction: styleInstruction
             )
-        }
-
-        do {
-            return try await synthesizeViaAudioSpeech(
-                baseURL: baseURL,
-                apiKey: key,
-                model: model,
-                voice: voice,
-                input: input,
-                speed: speed
-            )
-        } catch OpenAIClientError.httpError(404, _) where protocolMode == .auto {
-            // Auto-fallback to /chat/completions audio protocol when /audio/speech returns 404
-            return try await synthesizeViaChatAudio(
-                baseURL: baseURL,
-                apiKey: key,
-                model: model,
-                voice: voice,
-                input: input,
-                styleInstruction: styleInstruction
-            )
+        case .standardSpeech, .auto:
+            do {
+                return try await synthesizeViaAudioSpeech(
+                    baseURL: baseURL,
+                    apiKey: key,
+                    model: model,
+                    voice: voice,
+                    input: input,
+                    speed: speed
+                )
+            } catch OpenAIClientError.httpError(404, _) where protocolMode == .auto {
+                return try await synthesizeViaChatAudio(
+                    baseURL: baseURL,
+                    apiKey: key,
+                    model: model,
+                    voice: voice,
+                    input: input,
+                    styleInstruction: styleInstruction
+                )
+            }
         }
     }
 
@@ -341,14 +548,19 @@ struct OpenAIClient: Sendable {
         }
         messages.append(["role": "assistant", "content": input])
 
-        let effectiveVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "mimo_default" : voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isVoiceDesign = model.lowercased().contains("voicedesign")
+        var audioConfig: [String: Any] = ["format": "wav"]
+        if !trimmedVoice.isEmpty {
+            audioConfig["voice"] = trimmedVoice
+        } else if !isVoiceDesign {
+            audioConfig["voice"] = "mimo_default"
+        }
+
         let payload: [String: Any] = [
             "model": model.isEmpty ? "mimo-v2.5-tts" : model,
             "messages": messages,
-            "audio": [
-                "voice": effectiveVoice,
-                "format": "wav",
-            ],
+            "audio": audioConfig,
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
@@ -368,5 +580,134 @@ struct OpenAIClient: Sendable {
             throw OpenAIClientError.httpError(500, "未在响应中找到 audio.data Base64 音频: \(preview)")
         }
         return decoded
+    }
+
+    /// Google Gemini TTS via Interactions REST API: POST /v1beta/interactions
+    private static func synthesizeViaGeminiTTS(
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        voice: String,
+        input: String,
+        styleInstruction: String
+    ) async throws -> Data {
+        let root = geminiRootURL(baseURL: baseURL.contains("googleapis") ? baseURL : "https://generativelanguage.googleapis.com")
+        guard let url = URL(string: "\(root)/interactions") else {
+            throw OpenAIClientError.invalidURL
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 40
+        req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        var textBlock: [String: Any] = [
+            "type": "text",
+            "text": input,
+        ]
+        let style = styleInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !style.isEmpty {
+            textBlock["annotations"] = [[
+                "type": "speech_metadata",
+                "style": style,
+            ]]
+        }
+
+        let effectiveVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Kore" : voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveModel = model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "gemini-3.8-flash-tts" : model.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let payload: [String: Any] = [
+            "model": effectiveModel,
+            "input": [[
+                "type": "user_input",
+                "content": [textBlock],
+            ]],
+            "response_format": ["type": "audio"],
+            "generation_config": [
+                "speech_config": [
+                    ["voice": effectiveVoice],
+                ],
+            ],
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw OpenAIClientError.httpError(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+        }
+
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw OpenAIClientError.httpError(500, "Gemini TTS 响应不是有效 JSON")
+        }
+
+        // Extract base64 audio from steps[].content[].data or outputs[].data
+        var base64Audio: String?
+        if let steps = obj["steps"] as? [[String: Any]] {
+            for step in steps.reversed() {
+                if let contents = step["content"] as? [[String: Any]] {
+                    for part in contents.reversed() {
+                        if (part["type"] as? String) == "audio", let b64 = part["data"] as? String, !b64.isEmpty {
+                            base64Audio = b64
+                            break
+                        }
+                    }
+                }
+                if base64Audio != nil { break }
+            }
+        }
+        if base64Audio == nil, let outputs = obj["outputs"] as? [[String: Any]] {
+            for part in outputs.reversed() {
+                if (part["type"] as? String) == "audio", let b64 = part["data"] as? String, !b64.isEmpty {
+                    base64Audio = b64
+                    break
+                }
+            }
+        }
+
+        guard let b64 = base64Audio,
+              let decoded = Data(base64Encoded: b64, options: .ignoreUnknownCharacters),
+              !decoded.isEmpty else {
+            let preview = String(data: data.prefix(240), encoding: .utf8) ?? "non-UTF8"
+            throw OpenAIClientError.httpError(500, "Gemini 响应未包含音频数据: \(preview)")
+        }
+
+        // Unary Interactions returns a full RIFF WAV, but wrap raw 24kHz PCM16 if needed
+        if decoded.count >= 4, decoded.prefix(4) == Data("RIFF".utf8) {
+            return decoded
+        }
+        return wrapPCM16AsWAV(pcmData: decoded, sampleRate: 24000, channels: 1)
+    }
+
+    private static func wrapPCM16AsWAV(pcmData: Data, sampleRate: UInt32, channels: UInt16) -> Data {
+        let bitsPerSample: UInt16 = 16
+        let byteRate = sampleRate * UInt32(channels) * UInt32(bitsPerSample / 8)
+        let blockAlign = channels * (bitsPerSample / 8)
+        let dataSize = UInt32(pcmData.count)
+        let chunkSize = 36 + dataSize
+
+        var wav = Data(capacity: 44 + pcmData.count)
+        wav.append(contentsOf: "RIFF".utf8)
+        var cs = chunkSize.littleEndian
+        wav.append(Data(bytes: &cs, count: 4))
+        wav.append(contentsOf: "WAVEfmt ".utf8)
+        var fmtSize = UInt32(16).littleEndian
+        wav.append(Data(bytes: &fmtSize, count: 4))
+        var audioFormat = UInt16(1).littleEndian
+        wav.append(Data(bytes: &audioFormat, count: 2))
+        var ch = channels.littleEndian
+        wav.append(Data(bytes: &ch, count: 2))
+        var sr = sampleRate.littleEndian
+        wav.append(Data(bytes: &sr, count: 4))
+        var br = byteRate.littleEndian
+        wav.append(Data(bytes: &br, count: 4))
+        var ba = blockAlign.littleEndian
+        wav.append(Data(bytes: &ba, count: 2))
+        var bps = bitsPerSample.littleEndian
+        wav.append(Data(bytes: &bps, count: 2))
+        wav.append(contentsOf: "data".utf8)
+        var ds = dataSize.littleEndian
+        wav.append(Data(bytes: &ds, count: 4))
+        wav.append(pcmData)
+        return wav
     }
 }

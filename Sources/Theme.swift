@@ -91,6 +91,16 @@ enum AetherTheme {
         light: UIColor(red: 0.94, green: 0.92, blue: 0.99, alpha: 0.85)
     )
 
+    static let dialogueTint = dynamic(
+        dark: UIColor(red: 1.0, green: 0.86, blue: 0.94, alpha: 1),
+        light: UIColor(red: 0.68, green: 0.14, blue: 0.48, alpha: 1)
+    )
+
+    static let narrationTint = dynamic(
+        dark: UIColor(red: 0.76, green: 0.73, blue: 0.88, alpha: 0.86),
+        light: UIColor(red: 0.42, green: 0.36, blue: 0.56, alpha: 0.92)
+    )
+
     static let hotPink = Color(red: 0.93, green: 0.24, blue: 0.67)
     static let electricViolet = Color(red: 0.56, green: 0.30, blue: 0.98)
     static let cyanGlow = Color(red: 0.14, green: 0.76, blue: 0.95)
@@ -130,23 +140,39 @@ enum AetherTheme {
 struct RichMessageContent: View {
     let rawText: String
     let isUser: Bool
+    var roleplayTypography: Bool = false
 
     var body: some View {
         let parsed = Self.parseThinkAndBody(rawText)
+        let statusResult = isUser
+            ? (cleanText: parsed.body, items: [StatusFieldItem](), isIncomplete: false)
+            : TavernStatusParser.parse(from: parsed.body)
+
         VStack(alignment: .leading, spacing: 8) {
             if let think = parsed.think, !think.isEmpty {
-                ThinkDisclosureView(thinkText: think, isFinished: parsed.thinkClosed)
+                ThinkDisclosureView(
+                    thinkText: think,
+                    isFinished: parsed.thinkClosed,
+                    roleplayStyle: roleplayTypography
+                )
             }
 
-            if !parsed.body.isEmpty {
+            if !statusResult.cleanText.isEmpty {
                 if isUser {
-                    Text(parsed.body)
+                    Text(statusResult.cleanText)
                         .font(.body)
                         .foregroundStyle(.white)
                         .textSelection(.enabled)
                 } else {
-                    MarkdownBlocksView(text: parsed.body)
+                    MarkdownBlocksView(
+                        text: statusResult.cleanText,
+                        roleplayTypography: roleplayTypography
+                    )
                 }
+            }
+
+            if !statusResult.items.isEmpty {
+                StatusHUDCard(items: statusResult.items, isStreaming: statusResult.isIncomplete)
             }
         }
     }
@@ -178,6 +204,7 @@ struct RichMessageContent: View {
 private struct ThinkDisclosureView: View {
     let thinkText: String
     let isFinished: Bool
+    var roleplayStyle: Bool = false
     @State private var expanded = false
 
     var body: some View {
@@ -186,10 +213,14 @@ private struct ThinkDisclosureView: View {
                 withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: isFinished ? "brain.head.profile" : "sparkles")
+                    Image(systemName: roleplayStyle ? "thought.bubble" : (isFinished ? "brain.head.profile" : "sparkles"))
                         .font(.caption)
                         .foregroundStyle(AetherTheme.lavender)
-                    Text(isFinished ? "思考过程 (\(thinkText.count) 字)" : "正在深度思考...")
+                    Text(
+                        isFinished
+                            ? (roleplayStyle ? "内心独白 (\(thinkText.count) 字)" : "思考过程 (\(thinkText.count) 字)")
+                            : (roleplayStyle ? "正在思索..." : "正在深度思考...")
+                    )
                         .font(.caption.weight(.medium))
                         .foregroundStyle(AetherTheme.lavender)
                     Spacer()
@@ -218,8 +249,71 @@ private struct ThinkDisclosureView: View {
     }
 }
 
+private struct StatusHUDCard: View {
+    let items: [StatusFieldItem]
+    let isStreaming: Bool
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkles.rectangle.stack")
+                    .font(.caption2)
+                    .foregroundStyle(AetherTheme.hotPink)
+                Text(isStreaming ? "更新状态..." : "当前状态")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(AetherTheme.lavender)
+                Spacer()
+            }
+
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                ForEach(items) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.key)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(AetherTheme.textMuted)
+                            .lineLimit(1)
+                        Text(item.value)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AetherTheme.textPrimary)
+                            .lineLimit(2)
+
+                        if let progress = item.progress {
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(AetherTheme.border.opacity(0.4))
+                                    Capsule()
+                                        .fill(AetherTheme.accentGradient)
+                                        .frame(width: max(4, geo.size.width * progress))
+                                }
+                            }
+                            .frame(height: 4)
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AetherTheme.surfaceRaised.opacity(0.75), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+        }
+        .padding(10)
+        .background(AetherTheme.thinkBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(AetherTheme.hotPink.opacity(0.32), lineWidth: 0.9)
+        )
+    }
+}
+
 private struct MarkdownBlocksView: View {
     let text: String
+    var roleplayTypography: Bool = false
 
     private enum Block: Identifiable {
         case text(id: Int, content: String)
@@ -285,6 +379,9 @@ private struct MarkdownBlocksView: View {
     }
 
     private func styledInline(_ str: String) -> AttributedString {
+        if roleplayTypography {
+            return styledRoleplayLine(str)
+        }
         if let attr = try? AttributedString(
             markdown: str,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -292,6 +389,52 @@ private struct MarkdownBlocksView: View {
             return attr
         }
         return AttributedString(str)
+    }
+
+    /// Zero-token client-side roleplay styling:
+    /// - `「...」`, `『...』`, `“...”` highlighted as spoken dialogue
+    /// - `*...*` styled as soft italic narration/action
+    private func styledRoleplayLine(_ line: String) -> AttributedString {
+        var result = AttributedString()
+        let pattern = #"(\*[^*\n]+\*|「[^」\n]+」|『[^』\n]+』|“[^”\n]+”)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return AttributedString(line)
+        }
+        let ns = line as NSString
+        let matches = regex.matches(in: line, range: NSRange(location: 0, length: ns.length))
+        var cursor = 0
+
+        for match in matches {
+            if match.range.location > cursor {
+                let plain = ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+                var seg = AttributedString(plain)
+                seg.foregroundColor = AetherTheme.textSoft
+                result.append(seg)
+            }
+
+            let token = ns.substring(with: match.range)
+            if token.hasPrefix("*") && token.hasSuffix("*") && token.count > 2 {
+                let inner = String(token.dropFirst().dropLast())
+                var seg = AttributedString(inner)
+                seg.font = .body.italic()
+                seg.foregroundColor = AetherTheme.narrationTint
+                result.append(seg)
+            } else {
+                var seg = AttributedString(token)
+                seg.font = .body.weight(.medium)
+                seg.foregroundColor = AetherTheme.dialogueTint
+                result.append(seg)
+            }
+            cursor = match.range.location + match.range.length
+        }
+
+        if cursor < ns.length {
+            let tail = ns.substring(from: cursor)
+            var seg = AttributedString(tail)
+            seg.foregroundColor = AetherTheme.textSoft
+            result.append(seg)
+        }
+        return result
     }
 
     private static func splitBlocks(_ input: String) -> [Block] {

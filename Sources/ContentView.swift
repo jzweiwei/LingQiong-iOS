@@ -9,6 +9,7 @@ struct ContentView: View {
     @StateObject private var voiceManager = VoiceManager()
     @StateObject private var hfDownloader = HFModelDownloader()
     @StateObject private var kokoroManager = KokoroTTSManager()
+    @StateObject private var tavernStore = TavernStore()
 
     var body: some View {
         TabView {
@@ -17,7 +18,8 @@ struct ContentView: View {
                 modelManager: modelManager,
                 settings: settings,
                 voiceManager: voiceManager,
-                kokoroManager: kokoroManager
+                kokoroManager: kokoroManager,
+                tavernStore: tavernStore
             )
                 .tabItem {
                     Label("对话", systemImage: "sparkles")
@@ -37,7 +39,8 @@ struct ContentView: View {
             SettingsTabView(
                 settings: settings,
                 voiceManager: voiceManager,
-                kokoroManager: kokoroManager
+                kokoroManager: kokoroManager,
+                tavernStore: tavernStore
             )
                 .tabItem {
                     Label("设置", systemImage: "slider.horizontal.3")
@@ -62,12 +65,19 @@ private struct ChatTabView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var voiceManager: VoiceManager
     @ObservedObject var kokoroManager: KokoroTTSManager
+    @ObservedObject var tavernStore: TavernStore
 
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showingCamera = false
     @State private var showingHistory = false
     @State private var showingImageGenSheet = false
+    @State private var showingTavernWorkshop = false
+    @State private var editingMessage: ChatBubble?
     @State private var imageGenPrompt = ""
+
+    private var activeCharacter: RoleplayCharacterCard? {
+        tavernStore.character(for: chatVM.activeRoleplayCardID)
+    }
 
     private let quickPrompts = [
         "用三句话解释量子纠缠为什么神奇",
@@ -78,10 +88,26 @@ private struct ChatTabView: View {
     var body: some View {
         ZStack {
             AetherTheme.bg.ignoresSafeArea()
-            AetherTheme.topAurora.ignoresSafeArea()
+
+            // Optional character background wallpaper (only when inside an active Roleplay chat)
+            if let bgURL = activeCharacter?.backgroundURL,
+               let bgImage = UIImage(contentsOfFile: bgURL.path) {
+                Image(uiImage: bgImage)
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+                    .opacity(0.24)
+                    .overlay(AetherTheme.bg.opacity(0.58).ignoresSafeArea())
+            } else {
+                AetherTheme.topAurora.ignoresSafeArea()
+            }
 
             VStack(spacing: 0) {
                 topHeaderBar
+
+                if let card = activeCharacter {
+                    roleplayContextRibbon(card: card)
+                }
 
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -89,13 +115,55 @@ private struct ChatTabView: View {
                             if chatVM.messages.isEmpty {
                                 heroEmptyState
                             } else {
+                                let lastID = chatVM.messages.last?.id
                                 ForEach(chatVM.messages) { msg in
-                                    AetherMessageRow(message: msg) { saveURL in
-                                        Task {
-                                            let note = await ConversationStore.saveImageToPhotos(saveURL)
-                                            chatVM.showToast(note)
+                                    AetherMessageRow(
+                                        message: msg,
+                                        isLatestMessage: msg.id == lastID,
+                                        isGenerating: chatVM.isGenerating,
+                                        character: activeCharacter,
+                                        novelLayout: chatVM.activeNovelLayout,
+                                        onSaveImage: { saveURL in
+                                            Task {
+                                                let note = await ConversationStore.saveImageToPhotos(saveURL)
+                                                chatVM.showToast(note)
+                                            }
+                                        },
+                                        onSpeak: {
+                                            chatVM.speakMessage(
+                                                msg,
+                                                settings: settings,
+                                                tavernStore: tavernStore,
+                                                voiceManager: voiceManager
+                                            )
+                                        },
+                                        onEdit: {
+                                            editingMessage = msg
+                                        },
+                                        onRegenerate: {
+                                            chatVM.regenerateAssistantMessage(
+                                                id: msg.id,
+                                                modelManager: modelManager,
+                                                settings: settings,
+                                                tavernStore: tavernStore,
+                                                voiceManager: voiceManager
+                                            )
+                                        },
+                                        onContinue: {
+                                            chatVM.continueLastAssistant(
+                                                modelManager: modelManager,
+                                                settings: settings,
+                                                tavernStore: tavernStore,
+                                                voiceManager: voiceManager
+                                            )
+                                        },
+                                        onSwipe: { delta in
+                                            chatVM.switchSwipe(messageID: msg.id, delta: delta)
+                                        },
+                                        onRewind: {
+                                            chatVM.rewindToMessage(id: msg.id, voiceManager: voiceManager)
                                         }
-                                    }
+                                    )
                                     .id(msg.id)
                                 }
                             }
@@ -153,6 +221,22 @@ private struct ChatTabView: View {
             .presentationDetents([.medium])
             .preferredColorScheme(settings.appearanceMode.colorScheme)
         }
+        .sheet(isPresented: $showingTavernWorkshop) {
+            TavernWorkshopView(
+                tavernStore: tavernStore,
+                settings: settings,
+                chatVM: chatVM,
+                voiceManager: voiceManager
+            )
+            .preferredColorScheme(settings.appearanceMode.colorScheme)
+        }
+        .sheet(item: $editingMessage) { target in
+            MessageEditorSheet(initialText: target.text) { updated in
+                chatVM.editMessage(id: target.id, newText: updated)
+            }
+            .presentationDetents([.medium, .large])
+            .preferredColorScheme(settings.appearanceMode.colorScheme)
+        }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             Task {
@@ -169,6 +253,7 @@ private struct ChatTabView: View {
                 chatVM.sendMessage(
                     modelManager: modelManager,
                     settings: settings,
+                    tavernStore: tavernStore,
                     voiceManager: voiceManager,
                     fromVoiceInput: true
                 )
@@ -215,6 +300,11 @@ private struct ChatTabView: View {
                     }
                 }
                 Divider()
+                Button {
+                    showingTavernWorkshop = true
+                } label: {
+                    Label("角色与酒馆模式", systemImage: "theatermasks")
+                }
                 Button {
                     showingImageGenSheet = true
                 } label: {
@@ -353,10 +443,94 @@ private struct ChatTabView: View {
     }
 
     private var activeModelTitle: String {
+        if let card = activeCharacter {
+            return card.name
+        }
         if settings.backendMode == .cloud {
             return settings.cloudChatModel.isEmpty ? "云端模型" : settings.cloudChatModel
         }
         return modelManager.isReady ? modelManager.summaryTitle : "灵穹"
+    }
+
+    // Compact, unobtrusive ribbon shown ONLY when user explicitly enters an optional Roleplay chat
+    private func roleplayContextRibbon(card: RoleplayCharacterCard) -> some View {
+        HStack(spacing: 8) {
+            if let url = card.avatarURL, let uiImage = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 22, height: 22)
+                    .clipShape(Circle())
+            } else {
+                Image(systemName: "theatermasks.fill")
+                    .font(.caption)
+                    .foregroundStyle(AetherTheme.hotPink)
+            }
+
+            Text("角色扮演 · \(card.name)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AetherTheme.textPrimary)
+                .lineLimit(1)
+
+            Spacer()
+
+            Button {
+                chatVM.toggleActiveStatusBar()
+            } label: {
+                Text(chatVM.activeStatusBarEnabled ? "状态栏:开" : "状态栏:关")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(chatVM.activeStatusBarEnabled ? .white : AetherTheme.lavender)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        chatVM.activeStatusBarEnabled
+                            ? AnyShapeStyle(AetherTheme.hotPink)
+                            : AnyShapeStyle(AetherTheme.surfaceRaised),
+                        in: Capsule()
+                    )
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                chatVM.toggleActiveNovelLayout()
+            } label: {
+                Text(chatVM.activeNovelLayout ? "小说排版" : "气泡排版")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(AetherTheme.lavender)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(AetherTheme.surfaceRaised, in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                showingTavernWorkshop = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(AetherTheme.lavender)
+                    .padding(5)
+                    .background(AetherTheme.surfaceRaised, in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                chatVM.exitRoleplayMode(voiceManager: voiceManager)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(AetherTheme.textMuted)
+                    .padding(5)
+                    .background(AetherTheme.surfaceRaised, in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(AetherTheme.barBg)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(AetherTheme.border.opacity(0.5)).frame(height: 0.5)
+        }
     }
 
     // MARK: Hero Empty State
@@ -430,12 +604,24 @@ private struct ChatTabView: View {
                 }
 
                 Button {
+                    showingTavernWorkshop = true
+                } label: {
+                    Label("角色工坊", systemImage: "theatermasks")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherTheme.hotPink)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(AetherTheme.surface, in: Capsule())
+                        .overlay(Capsule().stroke(AetherTheme.border, lineWidth: 1))
+                }
+
+                Button {
                     showingImageGenSheet = true
                 } label: {
                     Label("云端生图", systemImage: "wand.and.stars")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(AetherTheme.lavender)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(AetherTheme.surface, in: Capsule())
                         .overlay(Capsule().stroke(AetherTheme.border, lineWidth: 1))
@@ -450,6 +636,7 @@ private struct ChatTabView: View {
                         chatVM.sendMessage(
                             modelManager: modelManager,
                             settings: settings,
+                            tavernStore: tavernStore,
                             voiceManager: voiceManager,
                             fromVoiceInput: false
                         )
@@ -661,6 +848,7 @@ private struct ChatTabView: View {
                             chatVM.sendMessage(
                                 modelManager: modelManager,
                                 settings: settings,
+                                tavernStore: tavernStore,
                                 voiceManager: voiceManager,
                                 fromVoiceInput: false
                             )
@@ -697,13 +885,39 @@ private struct ChatTabView: View {
 
 private struct AetherMessageRow: View {
     let message: ChatBubble
+    let isLatestMessage: Bool
+    let isGenerating: Bool
+    let character: RoleplayCharacterCard?
+    let novelLayout: Bool
+
     var onSaveImage: (URL) -> Void
+    var onSpeak: () -> Void
+    var onEdit: () -> Void
+    var onRegenerate: () -> Void
+    var onContinue: () -> Void
+    var onSwipe: (Int) -> Void
+    var onRewind: () -> Void
+
+    private var isRoleplay: Bool { character != nil }
 
     var body: some View {
-        HStack {
-            if message.role == .user { Spacer(minLength: 36) }
+        HStack(alignment: .top, spacing: 8) {
+            if message.role == .user && !novelLayout {
+                Spacer(minLength: 36)
+            }
 
-            VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 6) {
+            if message.role == .assistant, let card = character, !novelLayout {
+                assistantAvatar(card)
+            }
+
+            VStack(alignment: (message.role == .user && !novelLayout) ? .trailing : .leading, spacing: 6) {
+                if message.role == .assistant, let card = character {
+                    Text(card.name)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(AetherTheme.lavender)
+                        .padding(.leading, 4)
+                }
+
                 if let mediaURL = message.mediaURL,
                    let uiImage = UIImage(contentsOfFile: mediaURL.path) {
                     ZStack(alignment: .bottomTrailing) {
@@ -736,17 +950,22 @@ private struct AetherMessageRow: View {
                 if !message.text.isEmpty {
                     Group {
                         if message.role == .user {
-                            RichMessageContent(rawText: message.text, isUser: true)
+                            RichMessageContent(rawText: message.text, isUser: true, roleplayTypography: false)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 10)
-                                .background(AetherTheme.userBubbleGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .frame(maxWidth: novelLayout ? .infinity : nil, alignment: .leading)
+                                .background(AetherTheme.userBubbleGradient, in: RoundedRectangle(cornerRadius: novelLayout ? 14 : 18, style: .continuous))
                         } else if message.role == .assistant {
-                            RichMessageContent(rawText: message.text, isUser: false)
+                            RichMessageContent(rawText: message.text, isUser: false, roleplayTypography: isRoleplay)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 11)
-                                .background(AetherTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .frame(maxWidth: novelLayout ? .infinity : nil, alignment: .leading)
+                                .background(
+                                    AetherTheme.surface.opacity(novelLayout ? 0.90 : 1.0),
+                                    in: RoundedRectangle(cornerRadius: novelLayout ? 14 : 18, style: .continuous)
+                                )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    RoundedRectangle(cornerRadius: novelLayout ? 14 : 18, style: .continuous)
                                         .stroke(AetherTheme.border, lineWidth: 0.9)
                                 )
                         } else {
@@ -764,6 +983,99 @@ private struct AetherMessageRow: View {
                         } label: {
                             Label("复制全文", systemImage: "doc.on.doc")
                         }
+                        if message.role == .assistant {
+                            Button {
+                                onSpeak()
+                            } label: {
+                                Label("朗读此条", systemImage: "speaker.wave.2")
+                            }
+                            if !isGenerating {
+                                Button {
+                                    onRegenerate()
+                                } label: {
+                                    Label("重生成此条 (Swipe)", systemImage: "arrow.clockwise")
+                                }
+                                if isLatestMessage {
+                                    Button {
+                                        onContinue()
+                                    } label: {
+                                        Label("继续续写", systemImage: "text.append")
+                                    }
+                                }
+                            }
+                        }
+                        if message.role != .systemNote && !isGenerating {
+                            Button {
+                                onEdit()
+                            } label: {
+                                Label("编辑楼层内容", systemImage: "pencil")
+                            }
+                            if !isLatestMessage {
+                                Button(role: .destructive) {
+                                    onRewind()
+                                } label: {
+                                    Label("回溯至此楼层（删除后续）", systemImage: "clock.arrow.circlepath")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Compact action bar & swipe switcher on latest assistant bubble (only when idle)
+                if message.role == .assistant && !message.text.isEmpty && !isGenerating {
+                    if isLatestMessage || message.swipeCount > 1 {
+                        HStack(spacing: 10) {
+                            if message.swipeCount > 1 {
+                                HStack(spacing: 5) {
+                                    Button { onSwipe(-1) } label: {
+                                        Image(systemName: "chevron.left")
+                                            .font(.system(size: 10, weight: .bold))
+                                    }
+                                    Text("\(message.currentSwipeNumber)/\(message.swipeCount)")
+                                        .font(.system(size: 10, design: .monospaced))
+                                    Button { onSwipe(1) } label: {
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 10, weight: .bold))
+                                    }
+                                }
+                                .foregroundStyle(AetherTheme.lavender)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(AetherTheme.surfaceRaised, in: Capsule())
+                                .buttonStyle(.plain)
+                            }
+
+                            if isLatestMessage {
+                                Button(action: onRegenerate) {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                .foregroundStyle(AetherTheme.textMuted)
+                                .buttonStyle(.plain)
+
+                                Button(action: onContinue) {
+                                    Image(systemName: "text.append")
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                .foregroundStyle(AetherTheme.textMuted)
+                                .buttonStyle(.plain)
+
+                                Button(action: onSpeak) {
+                                    Image(systemName: "speaker.wave.2")
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                .foregroundStyle(AetherTheme.textMuted)
+                                .buttonStyle(.plain)
+
+                                Button(action: onEdit) {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                .foregroundStyle(AetherTheme.textMuted)
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.leading, 4)
                     }
                 }
 
@@ -774,7 +1086,29 @@ private struct AetherMessageRow: View {
                 }
             }
 
-            if message.role != .user { Spacer(minLength: 24) }
+            if message.role != .user && !novelLayout {
+                Spacer(minLength: 20)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func assistantAvatar(_ card: RoleplayCharacterCard) -> some View {
+        if let url = card.avatarURL, let uiImage = UIImage(contentsOfFile: url.path) {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 30, height: 30)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(AetherTheme.border, lineWidth: 0.8))
+        } else {
+            ZStack {
+                Circle().fill(AetherTheme.accentGradient.opacity(0.24))
+                Text(String(card.name.prefix(1)))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(AetherTheme.hotPink)
+            }
+            .frame(width: 30, height: 30)
         }
     }
 }

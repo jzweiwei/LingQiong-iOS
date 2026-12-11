@@ -15,19 +15,36 @@ struct ChatBubble: Identifiable, Codable {
     /// Relative filename inside AetherMedia directory (persists across app launches)
     var mediaFilename: String?
     var statsLine: String?
+    /// Optional multi-version swipes for Regenerate (backward-compatible)
+    var swipes: [String]?
+    var activeSwipeIndex: Int?
 
     init(
         id: UUID = UUID(),
         role: Role,
         text: String,
         mediaFilename: String? = nil,
-        statsLine: String? = nil
+        statsLine: String? = nil,
+        swipes: [String]? = nil,
+        activeSwipeIndex: Int? = nil
     ) {
         self.id = id
         self.role = role
         self.text = text
         self.mediaFilename = mediaFilename
         self.statsLine = statsLine
+        self.swipes = swipes
+        self.activeSwipeIndex = activeSwipeIndex
+    }
+
+    var swipeCount: Int {
+        max(swipes?.count ?? 1, 1)
+    }
+
+    var currentSwipeNumber: Int {
+        let count = swipeCount
+        let idx = activeSwipeIndex ?? (count - 1)
+        return min(max(idx, 0), count - 1) + 1
     }
 
     var mediaURL: URL? {
@@ -41,12 +58,29 @@ struct ConversationRecord: Identifiable, Codable {
     var title: String
     var updatedAt: Date
     var messages: [ChatBubble]
+    /// Optional binding to a Roleplay Character Card (nil = standard clean AI assistant chat)
+    var roleplayCardID: UUID?
+    /// Optional per-conversation lightweight status bar override
+    var statusBarEnabled: Bool?
+    /// Optional per-conversation novel reading layout toggle (zero-token client typography)
+    var novelLayout: Bool?
 
-    init(id: UUID = UUID(), title: String = "新对话", updatedAt: Date = Date(), messages: [ChatBubble] = []) {
+    init(
+        id: UUID = UUID(),
+        title: String = "新对话",
+        updatedAt: Date = Date(),
+        messages: [ChatBubble] = [],
+        roleplayCardID: UUID? = nil,
+        statusBarEnabled: Bool? = nil,
+        novelLayout: Bool? = nil
+    ) {
         self.id = id
         self.title = title
         self.updatedAt = updatedAt
         self.messages = messages
+        self.roleplayCardID = roleplayCardID
+        self.statusBarEnabled = statusBarEnabled
+        self.novelLayout = novelLayout
     }
 }
 

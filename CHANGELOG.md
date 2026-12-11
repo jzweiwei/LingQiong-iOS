@@ -4,6 +4,25 @@
 
 ---
 
+## [v1.5.0] - 2026-12-11
+
+### 新增与优化
+* **精简在线 TTS + 动态音色拉取 + Google Gemini TTS 协议支持**（`OpenAIClient.swift` / `SettingsView.swift` / `AppSettings.swift`）：
+  * 移除硬编码通用音色预设菜单，改为标准 **「端点 + Key → 拉取模型 → 读取/拉取音色 → 点选自动填入」** 流程，并新增本地常用音色标签记忆（一键点选/删除）；
+  * 新增 **「读取 / 拉取可用音色」**：原生支持 Google Gemini `/v1beta/voices`、兼容服务端 `/audio/voices` / `/voices` / `/audio/voice/list`，并在小米 MiMo 等未暴露 `/voices` 接口的平台自动回退为平台官方音色清单（同时支持 `mimo-v2.5-tts-voicedesign` 留空音色 + 风格指令捏音色）；
+  * 新增 **Google Gemini TTS** 协议支持（`POST /v1beta/interactions`，自动识别 `generativelanguage.googleapis.com` 与 `gemini` 模型，兼容免费层 Flash TTS）。
+* **可选「角色与酒馆模式」功能模块**（`TavernStore.swift` / `TavernWorkshopView.swift` / `ChatViewModel.swift` / `Theme.swift`）：
+  * **严守助手定位**：默认新建对话保持纯净的通用 AI 助手体验；仅在用户主动从顶部菜单或欢迎页「角色工坊」选择角色开聊时启用；
+  * **角色卡系统 & SillyTavern 导入**：支持创建/编辑角色卡（头像、聊天背景图、人设、场景、开场白、作者注释、绑定专属在线/Kokoro 音色），原生解析并导入 **SillyTavern V1/V2/V3 PNG（`chara`/`ccv3` 元数据）与 JSON 角色卡**（自动同步导入内置世界书）；
+  * **自定义提示词预设库 & 我的人设（User Persona）**：支持增删改多套文风/扮演预设并支持 `{{char}}` / `{{user}}` 宏替换；
+  * **轻量关键词世界书（Lorebook）**：仅在最近 3 轮对话命中关键词时动态注入，平时 **0 Token 占用**；
+  * **零 Token 沉浸渲染 & 可选轻量原生状态栏**：
+    * 客户端零开销实现对话高亮（`「」` / `“”`）、动作斜体（`*...*`）、内心独白折叠及「气泡 / 小说排版」一键切换；
+    * 可选轻量状态栏（默认关闭），通过极简 `[STATUS] k=v [/STATUS]` 由原生 SwiftUI 卡片 + 进度条渲染，**自动剥离历史楼层旧状态块**防止上下文膨胀，且自动过滤不进入 TTS 朗读；
+  * **通用楼层交互增强**（普通对话与扮演对话均可用）：支持 **重生成并左右切换多版本（Swipe）**、**续写（Continue）**、**就地编辑任意楼层**、**朗读单条消息**与**回溯至指定楼层**。
+
+---
+
 ## [v1.4.1] - 2026-12-11
 
 ### 新增与修复

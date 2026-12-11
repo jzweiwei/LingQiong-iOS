@@ -54,6 +54,7 @@ final class VoiceManager: NSObject, ObservableObject {
 
     private var sentenceBuffer = ""
     private var insideThinkBlock = false
+    private var insideStatusBlock = false
     private var pendingSystemUtterances = 0
     private var streamFinished = true
     private var activeConfig = TTSConfig(
@@ -145,22 +146,33 @@ final class VoiceManager: NSObject, ObservableObject {
             .map(\.2)
     }
 
-    func makeConfig(from settings: AppSettings) -> TTSConfig {
-        TTSConfig(
+    func makeConfig(
+        from settings: AppSettings,
+        onlineVoiceOverride: String? = nil,
+        kokoroSpeakerOverride: Int? = nil
+    ) -> TTSConfig {
+        let overrideVoice = onlineVoiceOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return TTSConfig(
             provider: settings.ttsProvider,
             offlineVoiceIdentifier: settings.offlineVoiceIdentifier,
             offlineRate: settings.voiceRate,
-            kokoroSpeakerID: settings.kokoroSpeakerID,
+            kokoroSpeakerID: kokoroSpeakerOverride ?? settings.kokoroSpeakerID,
             kokoroSpeed: settings.kokoroSpeed,
             autoFallbackOffline: settings.ttsAutoFallbackOffline,
             onlineBaseURL: settings.effectiveTTSBaseURL,
             onlineAPIKey: settings.effectiveTTSAPIKey,
             onlineModel: settings.ttsModel,
-            onlineVoice: settings.ttsVoiceName,
+            onlineVoice: overrideVoice.isEmpty ? settings.ttsVoiceName : overrideVoice,
             onlineSpeed: settings.ttsOnlineSpeed,
             onlineProtocol: settings.ttsProtocol,
             onlineStyleInstruction: settings.ttsStyleInstruction
         )
+    }
+
+    func speakFullText(_ text: String, config: TTSConfig) {
+        beginAssistantSpeechStream(config: config)
+        feedAssistantToken(text)
+        finishAssistantSpeechStream()
     }
 
     /// Strict direct online TTS preview (never silently falls back, returns exact success/error note).
@@ -442,6 +454,7 @@ final class VoiceManager: NSObject, ObservableObject {
         fellBackThisTurn = false
         sentenceBuffer = ""
         insideThinkBlock = false
+        insideStatusBlock = false
         pendingSystemUtterances = 0
         streamFinished = false
 
@@ -476,6 +489,7 @@ final class VoiceManager: NSObject, ObservableObject {
         speechGenerationID += 1
         sentenceBuffer = ""
         insideThinkBlock = false
+        insideStatusBlock = false
         pendingSystemUtterances = 0
         streamFinished = true
         playingAudioSlot = false
@@ -507,7 +521,17 @@ final class VoiceManager: NSObject, ObservableObject {
 
     private func extractAndSpeakReadySentences(flushAll: Bool) {
         while true {
-            if insideThinkBlock {
+            if insideStatusBlock {
+                if let endRange = sentenceBuffer.range(of: "[/STATUS]", options: .caseInsensitive) {
+                    sentenceBuffer.removeSubrange(sentenceBuffer.startIndex..<endRange.upperBound)
+                    insideStatusBlock = false
+                } else {
+                    if sentenceBuffer.count > 16 {
+                        sentenceBuffer = String(sentenceBuffer.suffix(16))
+                    }
+                    return
+                }
+            } else if insideThinkBlock {
                 if let endRange = sentenceBuffer.range(of: "</think>") {
                     sentenceBuffer.removeSubrange(sentenceBuffer.startIndex..<endRange.upperBound)
                     insideThinkBlock = false
@@ -517,6 +541,13 @@ final class VoiceManager: NSObject, ObservableObject {
                     }
                     return
                 }
+            } else if let statusStart = sentenceBuffer.range(of: "[STATUS]", options: .caseInsensitive) {
+                let before = String(sentenceBuffer[..<statusStart.lowerBound])
+                if !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    enqueueSpeak(before)
+                }
+                sentenceBuffer.removeSubrange(sentenceBuffer.startIndex..<statusStart.upperBound)
+                insideStatusBlock = true
             } else if let startRange = sentenceBuffer.range(of: "<think>") {
                 let before = String(sentenceBuffer[..<startRange.lowerBound])
                 if !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -54,10 +54,77 @@ struct ModelPickerSheet: View {
     }
 }
 
+/// Searchable modal picker that immediately fills the target voice name on tap.
+struct VoicePickerSheet: View {
+    let title: String
+    let voices: [RemoteVoiceOption]
+    let selectedVoice: String
+    var onPick: (String) -> Void
+
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+
+    private var filtered: [RemoteVoiceOption] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return voices }
+        return voices.filter {
+            $0.id.localizedCaseInsensitiveContains(q)
+                || $0.label.localizedCaseInsensitiveContains(q)
+                || $0.detail.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if filtered.isEmpty {
+                    Text("没有匹配的音色")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(filtered) { item in
+                        Button {
+                            onPick(item.id)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.label)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(AetherTheme.textPrimary)
+                                    if item.label != item.id || !item.detail.isEmpty {
+                                        Text(item.detail.isEmpty ? item.id : "\(item.id) · \(item.detail)")
+                                            .font(.caption2.monospaced())
+                                            .foregroundStyle(AetherTheme.textMuted)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                                if item.id == selectedVoice {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(AetherTheme.hotPink)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "搜索音色名称或特征...")
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 struct SettingsTabView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var voiceManager: VoiceManager
     @ObservedObject var kokoroManager: KokoroTTSManager
+    @ObservedObject var tavernStore: TavernStore
 
     // Local draft states for standard "endpoint -> key -> fetch -> select -> save" flow
     @State private var draftCloudURL = ""
@@ -76,12 +143,15 @@ struct SettingsTabView: View {
     @State private var draftTTSModel = ""
     @State private var draftTTSVoice = ""
     @State private var ttsModels: [String] = []
+    @State private var ttsVoices: [RemoteVoiceOption] = []
     @State private var fetchingTTSModels = false
+    @State private var fetchingTTSVoices = false
     @State private var testingOnlineTTS = false
     @State private var testingKokoroTTS = false
     @State private var ttsStatusNote = ""
     @State private var kokoroTestNote = ""
     @State private var showingTTSModelPicker = false
+    @State private var showingTTSVoicePicker = false
 
     @State private var offlineVoices: [OfflineVoiceOption] = []
 
@@ -132,13 +202,13 @@ struct SettingsTabView: View {
                 // 4. Voice & Hybrid TTS (Standard OpenAI-Compatible Flow + Offline Voice Picker)
                 voiceAndTTSSection
 
-                // 5. System Prompt & Presets
-                Section("人设 / 系统提示词") {
+                // 5. System Prompt & Custom Presets
+                Section("人设 / 系统提示词（可在「角色与酒馆模式」自定义更多预设）") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(PromptPreset.builtIn) { preset in
+                            ForEach(tavernStore.presets) { preset in
                                 Button(preset.title) {
-                                    settings.systemPrompt = preset.prompt
+                                    settings.systemPrompt = preset.systemPrompt
                                 }
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(AetherTheme.lavender)
@@ -199,11 +269,20 @@ struct SettingsTabView: View {
                 ) { picked in
                     draftTTSModel = picked
                     settings.ttsModel = picked
-                    if picked.lowercased().contains("mimo") && AppSettings.onlineTTSVoicePresets.contains(draftTTSVoice) {
-                        draftTTSVoice = "茉莉"
-                        settings.ttsVoiceName = "茉莉"
-                    }
                     ttsStatusNote = "已自动填入 TTS 模型: \(picked)"
+                }
+                .preferredColorScheme(settings.appearanceMode.colorScheme)
+            }
+            .sheet(isPresented: $showingTTSVoicePicker) {
+                VoicePickerSheet(
+                    title: "选择在线 TTS 音色",
+                    voices: ttsVoices,
+                    selectedVoice: draftTTSVoice
+                ) { picked in
+                    draftTTSVoice = picked
+                    settings.ttsVoiceName = picked
+                    settings.rememberTTSVoice(picked)
+                    ttsStatusNote = "已自动填入音色: \(picked)"
                 }
                 .preferredColorScheme(settings.appearanceMode.colorScheme)
             }
@@ -606,7 +685,7 @@ struct SettingsTabView: View {
             Text("TTS 兼容端点 (Base URL)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            TextField("https://your-tts-host/v1", text: $draftTTSURL)
+            TextField("如 https://api.xiaomimimo.com/v1 或 Gemini 端点", text: $draftTTSURL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
@@ -616,7 +695,7 @@ struct SettingsTabView: View {
             Text("TTS API Key")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            SecureField("sk-...", text: $draftTTSKey)
+            SecureField("填入平台 API Key", text: $draftTTSKey)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
         }
@@ -625,7 +704,7 @@ struct SettingsTabView: View {
             fetchTTSModels()
         } label: {
             HStack {
-                Label("拉取 TTS 模型列表 (/models)", systemImage: "arrow.triangle.2.circlepath")
+                Label("拉取 TTS 模型列表", systemImage: "arrow.triangle.2.circlepath")
                 Spacer()
                 if fetchingTTSModels {
                     ProgressView()
@@ -651,34 +730,76 @@ struct SettingsTabView: View {
                     .font(.caption.weight(.semibold))
                 }
             }
-            TextField("如 FunAudioLLM/CosyVoice2-0.5B / tts-1", text: $draftTTSModel)
+            TextField("拉取后点选，或手动输入模型名", text: $draftTTSModel)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
         }
 
-        VStack(alignment: .leading, spacing: 4) {
+        Button {
+            fetchTTSVoices()
+        } label: {
+            HStack {
+                Label("读取 / 拉取可用音色", systemImage: "waveform.badge.magnifyingglass")
+                Spacer()
+                if fetchingTTSVoices {
+                    ProgressView()
+                } else if !ttsVoices.isEmpty {
+                    Text("\(ttsVoices.count) 个")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .disabled(fetchingTTSVoices || draftTTSURL.trimmingCharacters(in: .whitespaces).isEmpty || draftTTSKey.trimmingCharacters(in: .whitespaces).isEmpty)
+
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("音色名称 (voice 参数)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Menu("小米 MiMo 音色 ▾") {
-                    ForEach(AppSettings.xiaomiMiMoVoicePresets, id: \.self) { preset in
-                        Button(preset) { draftTTSVoice = preset }
+                if !ttsVoices.isEmpty {
+                    Button("从列表点选 ▾") {
+                        showingTTSVoicePicker = true
                     }
+                    .font(.caption.weight(.semibold))
                 }
-                .font(.caption)
-
-                Menu("通用预设 ▾") {
-                    ForEach(AppSettings.onlineTTSVoicePresets, id: \.self) { preset in
-                        Button(preset) { draftTTSVoice = preset }
-                    }
-                }
-                .font(.caption)
             }
-            TextField("如 茉莉 / 冰糖 / mimo_default / nova", text: $draftTTSVoice)
+            TextField("拉取后点选，或手动输入（voicedesign 可留空）", text: $draftTTSVoice)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+
+            if !settings.savedTTSVoices.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(settings.savedTTSVoices, id: \.self) { v in
+                            HStack(spacing: 4) {
+                                Button(v) {
+                                    draftTTSVoice = v
+                                    settings.ttsVoiceName = v
+                                }
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(draftTTSVoice == v ? .white : AetherTheme.lavender)
+
+                                Button {
+                                    settings.removeSavedTTSVoice(v)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .foregroundStyle(draftTTSVoice == v ? .white.opacity(0.8) : AetherTheme.textMuted)
+                                }
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(
+                                draftTTSVoice == v ? AnyShapeStyle(AetherTheme.hotPink) : AnyShapeStyle(AetherTheme.surfaceRaised),
+                                in: Capsule()
+                            )
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
         }
 
         Picker("接口协议", selection: $settings.ttsProtocolRaw) {
@@ -688,10 +809,10 @@ struct SettingsTabView: View {
         }
 
         VStack(alignment: .leading, spacing: 4) {
-            Text("语气风格指令（可选 · 小米 MiMo 支持）")
+            Text("语气风格指令（可选 · 小米 MiMo / Gemini TTS 支持）")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            TextField("例如：请用温柔自然的语调朗读", text: $settings.ttsStyleInstruction)
+            TextField("如：温柔自然的语气 / 沧桑低沉男声", text: $settings.ttsStyleInstruction)
         }
 
         VStack(alignment: .leading) {
@@ -827,7 +948,9 @@ struct SettingsTabView: View {
         settings.ttsBaseURL = draftTTSURL.trimmingCharacters(in: .whitespacesAndNewlines)
         settings.ttsAPIKey = draftTTSKey.trimmingCharacters(in: .whitespacesAndNewlines)
         settings.ttsModel = draftTTSModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        settings.ttsVoiceName = draftTTSVoice.trimmingCharacters(in: .whitespacesAndNewlines)
+        let v = draftTTSVoice.trimmingCharacters(in: .whitespacesAndNewlines)
+        settings.ttsVoiceName = v
+        settings.rememberTTSVoice(v)
         if !silent {
             ttsStatusNote = "✅ 在线兼容 TTS 配置已保存"
         }
@@ -874,6 +997,27 @@ struct SettingsTabView: View {
                 ttsStatusNote = error.localizedDescription
             }
             fetchingTTSModels = false
+        }
+    }
+
+    private func fetchTTSVoices() {
+        fetchingTTSVoices = true
+        ttsStatusNote = "正在读取平台音色..."
+        let url = draftTTSURL
+        let key = draftTTSKey
+        let model = draftTTSModel
+        Task {
+            do {
+                let result = try await OpenAIClient.fetchVoices(baseURL: url, apiKey: key, model: model)
+                ttsVoices = result.voices
+                ttsStatusNote = result.note
+                if !result.voices.isEmpty {
+                    showingTTSVoicePicker = true
+                }
+            } catch {
+                ttsStatusNote = error.localizedDescription
+            }
+            fetchingTTSVoices = false
         }
     }
 }

@@ -41,6 +41,7 @@ enum OnlineTTSProtocol: String, CaseIterable, Identifiable {
     case auto = "auto"
     case standardSpeech = "speech"
     case chatAudio = "chat_audio"
+    case geminiTTS = "gemini_tts"
 
     var id: String { rawValue }
     var label: String {
@@ -48,6 +49,7 @@ enum OnlineTTSProtocol: String, CaseIterable, Identifiable {
         case .auto: return "自动识别 (推荐)"
         case .standardSpeech: return "标准 /audio/speech"
         case .chatAudio: return "小米 MiMo / Chat Audio"
+        case .geminiTTS: return "Google Gemini TTS"
         }
     }
 }
@@ -180,6 +182,9 @@ final class AppSettings: ObservableObject {
     @Published var ttsStyleInstruction: String {
         didSet { defaults.set(ttsStyleInstruction, forKey: "pq.ttsStyleInstruction") }
     }
+    @Published var savedTTSVoices: [String] {
+        didSet { defaults.set(savedTTSVoices, forKey: "pq.savedTTSVoices") }
+    }
 
     // Cloud OpenAI-compatible API params
     @Published var cloudBaseURL: String {
@@ -225,8 +230,18 @@ final class AppSettings: ObservableObject {
 
     static let cloudImageSizeChoices = ["1024x1024", "1024x1536", "1536x1024", "1792x1024", "1024x1792"]
 
-    static let onlineTTSVoicePresets = ["nova", "shimmer", "alloy", "coral", "sage", "echo", "onyx", "fable", "ash"]
-    static let xiaomiMiMoVoicePresets = ["mimo_default", "茉莉", "冰糖", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean"]
+    func rememberTTSVoice(_ voice: String) {
+        let v = voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !v.isEmpty else { return }
+        var list = savedTTSVoices.filter { $0 != v }
+        list.insert(v, at: 0)
+        if list.count > 16 { list = Array(list.prefix(16)) }
+        savedTTSVoices = list
+    }
+
+    func removeSavedTTSVoice(_ voice: String) {
+        savedTTSVoices.removeAll { $0 == voice }
+    }
 
     var effectiveTTSBaseURL: String {
         let own = ttsBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -264,13 +279,14 @@ final class AppSettings: ObservableObject {
         self.ttsProviderRaw = d.string(forKey: "pq.ttsProvider") ?? VoiceTTSProvider.offlineSystem.rawValue
         self.ttsAutoFallbackOffline = d.object(forKey: "pq.ttsAutoFallbackOffline") as? Bool ?? true
         self.ttsUseSeparateEndpoint = d.object(forKey: "pq.ttsUseSeparateEndpoint") as? Bool ?? false
-        self.ttsBaseURL = d.string(forKey: "pq.ttsBaseURL") ?? "https://api.openai.com/v1"
+        self.ttsBaseURL = d.string(forKey: "pq.ttsBaseURL") ?? ""
         self.ttsAPIKey = d.string(forKey: "pq.ttsAPIKey") ?? ""
-        self.ttsModel = d.string(forKey: "pq.ttsModel") ?? "gpt-4o-mini-tts"
-        self.ttsVoiceName = d.string(forKey: "pq.ttsVoiceName") ?? "nova"
+        self.ttsModel = d.string(forKey: "pq.ttsModel") ?? ""
+        self.ttsVoiceName = d.string(forKey: "pq.ttsVoiceName") ?? ""
         self.ttsOnlineSpeed = d.object(forKey: "pq.ttsOnlineSpeed") as? Double ?? 1.0
         self.ttsProtocolRaw = d.string(forKey: "pq.ttsProtocol") ?? OnlineTTSProtocol.auto.rawValue
         self.ttsStyleInstruction = d.string(forKey: "pq.ttsStyleInstruction") ?? ""
+        self.savedTTSVoices = d.stringArray(forKey: "pq.savedTTSVoices") ?? []
 
         self.cloudBaseURL = d.string(forKey: "pq.cloudBaseURL") ?? "https://api.openai.com/v1"
         self.cloudAPIKey = d.string(forKey: "pq.cloudAPIKey") ?? ""
