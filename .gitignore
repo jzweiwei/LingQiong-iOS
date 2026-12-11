@@ -1,0 +1,16 @@
+# macOS / Xcode
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.ipa
+*.dSYM/
+*.dSYM.zip
+
+# Local models & temporary media
+*.gguf
+*.safetensors
+*.bin
+*.part
+*.state.json

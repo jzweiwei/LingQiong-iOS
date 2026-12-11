@@ -1,0 +1,78 @@
+# 迭代记录 · CHANGELOG
+
+本文档记录 **灵穹（LingQiong）** 从最初原型到当前版本的每一次功能迭代、架构调整以及真机排障修复记录。
+
+---
+
+## [v1.3.0] - 2026-12-11
+
+### 新增
+* **正式中文命名与独立开源仓库整理**：应用更名为 **灵穹（LingQiong）**，仓库自包含 `Packages/PocketQwen` 与一键脚本 `scripts/build_ipa.sh`，克隆即可独立编译，无外部路径依赖（保留原 Bundle ID 以支持无缝覆盖升级）。
+* **Hugging Face 多线程断点续传下载器**（`HFModelDownloader.swift` / `HFDownloaderView.swift`）：
+  * 支持 1–8 线程（16 MB 分块 HTTP Range）并发直写磁盘，低内存占用；
+  * 支持持久化分片进度（`.state.json`），支持随时暂停、杀后台重开断点续传与单分片自动重试；
+  * 自动将多分片 `.gguf` 按量化档位分组一键下载，内置热门 Qwen4-35B-A3B 去审查仓库快捷列表；
+  * 支持官方源与国内镜像 `hf-mirror.com` 一键切换及可选 HF Token。
+* **白天 / 夜间 / 跟随系统三套自适应配色**（`Theme.swift`）：全面替换静态深色文字为 `UIColor` 动态色彩，支持浅色晴空与夜间极光无缝切换。
+* **通用 OpenAI 兼容 API 与 TTS 标准流程**（`SettingsView.swift`）：
+  * 重构为「端点 → Key → 拉取 `/models` → 带搜索框点选自动填入 → 显式保存反馈」标准闭环；
+  * 在线兼容 TTS 独立支持端点、Key（支持一键复用云端配置）、拉取并优先置顶语音类模型、点选自动填入、音色名配置与显式保存。
+
+### 优化与修复
+* **修复左下角拍照与图库图标未对齐问题**：统一底部操作栏所有按钮为 `36×36` 圆形玻璃控件并水平居中对齐。
+* **优化设置页「本地离线 / 云端 API」切换体验**：顶部升级为高区分度渐变模式卡片，切换后下方表单动态切换对应引擎配置。
+
+---
+
+## [v1.2.0] - 2026-12-11
+
+### 新增
+* **全新暗夜紫粉霓虹极光 UI**（`Theme.swift`）：发光圆形徽标、紫粉渐变用户气泡、磨砂紫边 AI 气泡、首页快捷提示卡片与底部实时遥测条（速度、剩余内存 `os_proc_available_memory`、机身温度状态）。
+* **Markdown 富文本与 `<think>` 折叠渲染器**：支持标题、列表、行内样式、代码块语法标签与一键复制，自动折叠展示本地 Qwen4 思考过程与云端 `reasoning_content`。
+* **标准 OpenAI 兼容云端客户端**（`OpenAIClient.swift`）：支持云端 SSE 流式对话、多模态发图识图、`/models` 模型列表拉取以及 `/images/generations` 云端 AI 生图（兼容 `b64_json` 与 `url` 返回并支持保存到系统相册）。
+* **离线/在线混合 TTS 引擎升级**（`VoiceManager.swift`）：支持枚举并点选试听 iPhone 本机全部离线音色；支持在线兼容 TTS 并发按句排队播放，并支持断网/报错自动无缝回落到离线音色。
+* **多会话历史持久化与相机直拍**（`ConversationStore.swift` / `CameraPicker.swift`）：JSON 本地持久化多会话记录与媒体文件，新增常用 System Prompt 人设预设。
+
+---
+
+## [v1.1.3] - 2026-12-10
+
+### 优化
+* **模型管理精细化删除与移除**：为每个已选文本 GGUF 分片补齐单独「移除」按钮，并为本地 `Documents` 目录下的每个模型文件新增「删除」按钮与左滑删除（带二次确认弹窗），便于后续换高量化版本时释放手机空间。
+
+---
+
+## [v1.1.2] - 2026-12-10
+
+### 修复（真机崩溃定位）
+* **修复点击麦克风按钮触发 Swift 6 并发断言闪退（`SIGTRAP`）**：
+  * **现象**：在 iPhone Duo 真机上点击麦克风申请权限时立即崩溃，崩溃日志 `PocketQwen4-2026-12-10-234646.ips` 指向 `_dispatch_assert_queue_fail` ← `_swift_task_checkIsolatedSwift` ← `VoiceManager.requestPermissions()`。
+  * **根因**：Swift 6 严格并发模式下，`@MainActor` 类内创建的 Objective-C 回调闭包会自动继承主线程执行器检查，而 `TCC` 权限回调、`AVAudioInputNode.installTap` 音频实时线程与 `SFSpeechRecognizer.recognitionTask` 回调均在后台线程触发。
+  * **修复**：将三处系统回调全部抽取为 `nonisolated static` 桥接方法，并在启动音频采集前增加 `sampleRate > 0 && channelCount > 0` 防护。
+
+---
+
+## [v1.1.1] - 2026-12-10
+
+### 修复（上游引擎关键 Bug 修复）
+* **修复 `IQ2_XS` 等小体积 MoE 量化模型预加载即闪退（`SIGSEGV`）**：
+  * **现象**：在 iPhone Duo 上加载 `AtomicChat/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS`（双分片 24.2 GB）时稳定崩溃于 `llama_model_loader::load_all_data` → `_platform_memmove`，错误地址固定为 `0x70199fd320`（恰好对应 `output_hc_norm.weight` 偏移 `0x199fd320`）。
+  * **根因**：上游 `models/qwen4exp.cpp` 在跳过流式专家张量时先调用 `create_tensor(..., TENSOR_SKIP)` 从 `ml.size_data` 减去了专家字节数，紧接着又调用 `ml.weights_map.erase(label)` 将其移出 `weights_map`，导致 `init_mappings()` 汇总总字节数时少加一次（双重扣减）。在 `IQ3_S/Q4_K_M` 中因专家体积大于常驻权重导致 `size_t` 下溢成极大值而侥幸躲过；但在 `IQ2_XS` 中 `size_data` 缩水至 ~3.1 GB，加载完 CPU 上下文（11 GB PLE 表）后触发 `size_done >= size_data`，提前将 `00001` 文件 `munmap`，随后 GPU 上下文首张张量读取即触发段错误。
+  * **修复**：在 `models/qwen4exp.cpp` 中补回 `ml.size_data += entry->tensor_bytes;`（见 [patches/qwen4exp-size-data-fix.patch](patches/qwen4exp-size-data-fix.patch)），重新交叉编译 `ios-arm64` 版 `PocketQwenNative.framework` 后，真机预加载与推理彻底恢复正常。
+
+---
+
+## [v1.1.0] - 2026-12-10
+
+### 新增
+* **全离线语音对话初版**：接入 iOS 设备端 `SFSpeechRecognizer` 与流式分句 `AVSpeechSynthesizer`，支持静默自动发送与免提连续对话。
+* **全新定制 App 图标**：使用 CoreGraphics + CoreImage 渲染 1024×1024 极光星环晶球图标并编译进 `Assets.car`。
+
+---
+
+## [v1.0.0] - 2026-12-10
+
+### 初始发布
+* 摆脱 Flutter 依赖，从零构建纯原生 SwiftUI + XcodeGen (`Swift 6`) iOS 客户端。
+* 集成 `PocketQwenNative.xcframework`（`llama.cpp` + `qwen4exp` + 专家流式 + 张量懒加载 + Metal 4.0 `.metallib`）。
+* 实现本地 `Documents` 自动扫描分片 GGUF、文件 App 安全书签零拷贝导入、流式文本生成、视觉 `mmproj` 识图、参数配置以及 `increased-memory-limit` 权限集成。

@@ -1,0 +1,12 @@
+diff --git a/packages/qwen_runtime/ios/third_party/llama.cpp/src/models/qwen4exp.cpp b/packages/qwen_runtime/ios/third_party/llama.cpp/src/models/qwen4exp.cpp
+index 3c521b5..3a340d5 100644
+--- a/packages/qwen_runtime/ios/third_party/llama.cpp/src/models/qwen4exp.cpp
++++ b/packages/qwen_runtime/ios/third_party/llama.cpp/src/models/qwen4exp.cpp
+@@ -270,6 +270,7 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+             ggml_set_name(bank.tensor, (label + ".base").c_str());
+         } else {
+             create_tensor(name, {in, out, n_expert}, TENSOR_SKIP);
++            ml.size_data += entry->tensor_bytes;
+             ml.weights_map.erase(label);
+         }
+         const auto index = std::lower_bound(bank.layers.begin(), bank.layers.end(), il) - bank.layers.begin();

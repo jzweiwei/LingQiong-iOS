@@ -1,0 +1,392 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		3B561AF515C954F214305088 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F1F243FC767444F6C06A65 /* Theme.swift */; };
+		3EDC4CF95AC99CF172B328AB /* PocketQwen4App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */; };
+		4405A029D5CBB36E07A1BBE1 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */; };
+		484B90990FFE2FF394BE67CC /* HFDownloaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B74F95890D83CF3B2FD40ED /* HFDownloaderView.swift */; };
+		5FA3232619F9359B886E585B /* HFModelDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B388C46C1D2AE3F23751DBF8 /* HFModelDownloader.swift */; };
+		64B65432DBD64FEDE0A67EC2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0EB83E98A8763E6638589914 /* Assets.xcassets */; };
+		71061D7BE682D96EF431F3FE /* ConversationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F66B71C29AE76161752552C6 /* ConversationStore.swift */; };
+		80665CC73EE752FCC484DE29 /* ChatViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B4043A40A6E20E2DDEB664 /* ChatViewModel.swift */; };
+		915261F8DFA425E16D304A26 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F3756C21DC490DB3B7A07A0 /* AppSettings.swift */; };
+		B7677EBC2B7B2DEB876B19C1 /* PocketQwen in Frameworks */ = {isa = PBXBuildFile; productRef = 0AAF5DED84FB962AAD6E2D26 /* PocketQwen */; };
+		CA27D12454B4F2CCCD4679EB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */; };
+		CB048F0FA5B7C15B38E03476 /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D5795A312B9FED25E76518 /* VoiceManager.swift */; };
+		D0F09747370F080DC21BDFCB /* OpenAIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */; };
+		F405FAF03D680FE7F3DE265C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB89CCE64B43F35ABF46D0C /* SettingsView.swift */; };
+		FB8DBE6340D2D136572D4F69 /* ModelManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E47CAADADC3360C0E2385D /* ModelManager.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0EB83E98A8763E6638589914 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		10B4043A40A6E20E2DDEB664 /* ChatViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewModel.swift; sourceTree = "<group>"; };
+		31E47CAADADC3360C0E2385D /* ModelManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelManager.swift; sourceTree = "<group>"; };
+		4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PocketQwen4App.swift; sourceTree = "<group>"; };
+		4FB89CCE64B43F35ABF46D0C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		52F1F243FC767444F6C06A65 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		78D5795A312B9FED25E76518 /* VoiceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceManager.swift; sourceTree = "<group>"; };
+		7AF485C18031693F7BD5C871 /* PocketQwen4.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PocketQwen4.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7F3756C21DC490DB3B7A07A0 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
+		81DC7500B1BB9CFE065EBCE7 /* PocketQwen */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PocketQwen; path = Packages/PocketQwen; sourceTree = SOURCE_ROOT; };
+		84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		8B74F95890D83CF3B2FD40ED /* HFDownloaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFDownloaderView.swift; sourceTree = "<group>"; };
+		B388C46C1D2AE3F23751DBF8 /* HFModelDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFModelDownloader.swift; sourceTree = "<group>"; };
+		BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIClient.swift; sourceTree = "<group>"; };
+		D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
+		F66B71C29AE76161752552C6 /* ConversationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStore.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		977DBF1B20F369D52AA9648F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B7677EBC2B7B2DEB876B19C1 /* PocketQwen in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		13717B42CD6A5B57A52E234C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7AF485C18031693F7BD5C871 /* PocketQwen4.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7342D91BED42AC48264D7ACF /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				7F3756C21DC490DB3B7A07A0 /* AppSettings.swift */,
+				D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */,
+				10B4043A40A6E20E2DDEB664 /* ChatViewModel.swift */,
+				84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */,
+				F66B71C29AE76161752552C6 /* ConversationStore.swift */,
+				8B74F95890D83CF3B2FD40ED /* HFDownloaderView.swift */,
+				B388C46C1D2AE3F23751DBF8 /* HFModelDownloader.swift */,
+				31E47CAADADC3360C0E2385D /* ModelManager.swift */,
+				BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */,
+				4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */,
+				4FB89CCE64B43F35ABF46D0C /* SettingsView.swift */,
+				52F1F243FC767444F6C06A65 /* Theme.swift */,
+				78D5795A312B9FED25E76518 /* VoiceManager.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		A0F91526CCA73121DCEE90E6 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				81DC7500B1BB9CFE065EBCE7 /* PocketQwen */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		CC35EE7100EADA14434C3723 = {
+			isa = PBXGroup;
+			children = (
+				0EB83E98A8763E6638589914 /* Assets.xcassets */,
+				A0F91526CCA73121DCEE90E6 /* Packages */,
+				7342D91BED42AC48264D7ACF /* Sources */,
+				13717B42CD6A5B57A52E234C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		576662BCF83F646E267B738C /* PocketQwen4 */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A50778535FE4C914043FD65F /* Build configuration list for PBXNativeTarget "PocketQwen4" */;
+			buildPhases = (
+				2D45BFF1B520DFFF9629BBF6 /* Sources */,
+				0FEE6CF47A776B089EB0F59D /* Resources */,
+				977DBF1B20F369D52AA9648F /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PocketQwen4;
+			packageProductDependencies = (
+				0AAF5DED84FB962AAD6E2D26 /* PocketQwen */,
+			);
+			productName = PocketQwen4;
+			productReference = 7AF485C18031693F7BD5C871 /* PocketQwen4.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E7248AFDF9F1BD6115BA1EF2 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 0888F35CA31CD47BF3C1C586 /* Build configuration list for PBXProject "PocketQwen4" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = CC35EE7100EADA14434C3723;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				487CB6F0CA6DFB1B09EECACC /* XCLocalSwiftPackageReference "Packages/PocketQwen" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 13717B42CD6A5B57A52E234C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				576662BCF83F646E267B738C /* PocketQwen4 */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0FEE6CF47A776B089EB0F59D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				64B65432DBD64FEDE0A67EC2 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2D45BFF1B520DFFF9629BBF6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				915261F8DFA425E16D304A26 /* AppSettings.swift in Sources */,
+				4405A029D5CBB36E07A1BBE1 /* CameraPicker.swift in Sources */,
+				80665CC73EE752FCC484DE29 /* ChatViewModel.swift in Sources */,
+				CA27D12454B4F2CCCD4679EB /* ContentView.swift in Sources */,
+				71061D7BE682D96EF431F3FE /* ConversationStore.swift in Sources */,
+				484B90990FFE2FF394BE67CC /* HFDownloaderView.swift in Sources */,
+				5FA3232619F9359B886E585B /* HFModelDownloader.swift in Sources */,
+				FB8DBE6340D2D136572D4F69 /* ModelManager.swift in Sources */,
+				D0F09747370F080DC21BDFCB /* OpenAIClient.swift in Sources */,
+				3EDC4CF95AC99CF172B328AB /* PocketQwen4App.swift in Sources */,
+				F405FAF03D680FE7F3DE265C /* SettingsView.swift in Sources */,
+				3B561AF515C954F214305088 /* Theme.swift in Sources */,
+				CB048F0FA5B7C15B38E03476 /* VoiceManager.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1C6A1BFA0458692D971B0433 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		903A3E9A479204F67652CD80 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PocketQwen4.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.local.pocketqwen4;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A91E4F6918530A7452B37239 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		F2649D94A94DE4155749C8AA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PocketQwen4.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.local.pocketqwen4;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0888F35CA31CD47BF3C1C586 /* Build configuration list for PBXProject "PocketQwen4" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A91E4F6918530A7452B37239 /* Debug */,
+				1C6A1BFA0458692D971B0433 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A50778535FE4C914043FD65F /* Build configuration list for PBXNativeTarget "PocketQwen4" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F2649D94A94DE4155749C8AA /* Debug */,
+				903A3E9A479204F67652CD80 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		487CB6F0CA6DFB1B09EECACC /* XCLocalSwiftPackageReference "Packages/PocketQwen" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/PocketQwen;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0AAF5DED84FB962AAD6E2D26 /* PocketQwen */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PocketQwen;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E7248AFDF9F1BD6115BA1EF2 /* Project object */;
+}
