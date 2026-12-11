@@ -15,27 +15,21 @@ enum ChatBackendMode: String, CaseIterable, Identifiable {
 }
 
 enum VoiceTTSProvider: String, CaseIterable, Identifiable {
-    case localZipVoice = "zipvoice"
-    case localKokoro = "kokoro"
-    case onlineOpenAI = "online"
     case offlineSystem = "offline"
+    case onlineOpenAI = "online"
 
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .localZipVoice: return "ZipVoice 离线克隆"
-        case .localKokoro: return "Kokoro 离线神经"
-        case .onlineOpenAI: return "在线兼容 TTS"
         case .offlineSystem: return "苹果系统离线"
+        case .onlineOpenAI: return "在线兼容 TTS"
         }
     }
 
     var shortBadge: String {
         switch self {
-        case .localZipVoice: return "离线克隆"
-        case .localKokoro: return "Kokoro"
-        case .onlineOpenAI: return "在线语音"
         case .offlineSystem: return "系统语音"
+        case .onlineOpenAI: return "在线语音"
         }
     }
 }
@@ -137,27 +131,6 @@ final class AppSettings: ObservableObject {
     }
     @Published var offlineVoiceIdentifier: String {
         didSet { defaults.set(offlineVoiceIdentifier, forKey: "pq.offlineVoiceIdentifier") }
-    }
-    @Published var kokoroSpeakerID: Int {
-        didSet { defaults.set(kokoroSpeakerID, forKey: "pq.kokoroSpeakerID") }
-    }
-    @Published var kokoroSpeed: Float {
-        didSet { defaults.set(kokoroSpeed, forKey: "pq.kokoroSpeed") }
-    }
-    @Published var kokoroUseMirror: Bool {
-        didSet { defaults.set(kokoroUseMirror, forKey: "pq.kokoroUseMirror") }
-    }
-    @Published var zipVoiceProfileID: String {
-        didSet { defaults.set(zipVoiceProfileID, forKey: "pq.zipVoiceProfileID") }
-    }
-    @Published var zipVoiceSpeed: Float {
-        didSet { defaults.set(zipVoiceSpeed, forKey: "pq.zipVoiceSpeed") }
-    }
-    @Published var zipVoiceNumSteps: Int {
-        didSet { defaults.set(zipVoiceNumSteps, forKey: "pq.zipVoiceNumSteps") }
-    }
-    @Published var zipVoiceUseProxy: Bool {
-        didSet { defaults.set(zipVoiceUseProxy, forKey: "pq.zipVoiceUseProxy") }
     }
     @Published var ttsProviderRaw: String {
         didSet { defaults.set(ttsProviderRaw, forKey: "pq.ttsProvider") }
@@ -288,14 +261,8 @@ final class AppSettings: ObservableObject {
         self.voiceLocale = d.string(forKey: "pq.voiceLocale") ?? "zh-CN"
         self.voiceRate = d.object(forKey: "pq.voiceRate") as? Float ?? 0.52
         self.offlineVoiceIdentifier = d.string(forKey: "pq.offlineVoiceIdentifier") ?? ""
-        self.kokoroSpeakerID = d.object(forKey: "pq.kokoroSpeakerID") as? Int ?? 3
-        self.kokoroSpeed = d.object(forKey: "pq.kokoroSpeed") as? Float ?? 1.05
-        self.kokoroUseMirror = d.object(forKey: "pq.kokoroUseMirror") as? Bool ?? true
-        self.zipVoiceProfileID = d.string(forKey: "pq.zipVoiceProfileID") ?? ""
-        self.zipVoiceSpeed = d.object(forKey: "pq.zipVoiceSpeed") as? Float ?? 1.0
-        self.zipVoiceNumSteps = d.object(forKey: "pq.zipVoiceNumSteps") as? Int ?? 4
-        self.zipVoiceUseProxy = d.object(forKey: "pq.zipVoiceUseProxy") as? Bool ?? false
-        self.ttsProviderRaw = d.string(forKey: "pq.ttsProvider") ?? VoiceTTSProvider.offlineSystem.rawValue
+        let savedProvider = d.string(forKey: "pq.ttsProvider") ?? VoiceTTSProvider.offlineSystem.rawValue
+        self.ttsProviderRaw = (VoiceTTSProvider(rawValue: savedProvider) ?? .offlineSystem).rawValue
         self.ttsAutoFallbackOffline = d.object(forKey: "pq.ttsAutoFallbackOffline") as? Bool ?? true
         self.ttsUseSeparateEndpoint = d.object(forKey: "pq.ttsUseSeparateEndpoint") as? Bool ?? false
         self.ttsBaseURL = d.string(forKey: "pq.ttsBaseURL") ?? ""

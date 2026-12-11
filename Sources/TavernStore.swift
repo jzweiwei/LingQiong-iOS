@@ -15,8 +15,6 @@ struct RoleplayCharacterCard: Identifiable, Codable, Hashable, Sendable {
     var avatarFilename: String?
     var backgroundFilename: String?
     var preferredOnlineVoice: String
-    var preferredKokoroSpeakerID: Int?
-    var preferredZipVoiceProfileID: String?
     var statusBarEnabled: Bool
     var statusFields: [String]
     var createdAt: Date
@@ -33,8 +31,6 @@ struct RoleplayCharacterCard: Identifiable, Codable, Hashable, Sendable {
         avatarFilename: String? = nil,
         backgroundFilename: String? = nil,
         preferredOnlineVoice: String = "",
-        preferredKokoroSpeakerID: Int? = nil,
-        preferredZipVoiceProfileID: String? = nil,
         statusBarEnabled: Bool = false,
         statusFields: [String] = ["时间", "地点", "心情", "好感"],
         createdAt: Date = Date()
@@ -50,8 +46,6 @@ struct RoleplayCharacterCard: Identifiable, Codable, Hashable, Sendable {
         self.avatarFilename = avatarFilename
         self.backgroundFilename = backgroundFilename
         self.preferredOnlineVoice = preferredOnlineVoice
-        self.preferredKokoroSpeakerID = preferredKokoroSpeakerID
-        self.preferredZipVoiceProfileID = preferredZipVoiceProfileID
         self.statusBarEnabled = statusBarEnabled
         self.statusFields = statusFields
         self.createdAt = createdAt

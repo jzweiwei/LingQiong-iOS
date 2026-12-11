@@ -123,8 +123,6 @@ struct VoicePickerSheet: View {
 struct SettingsTabView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var voiceManager: VoiceManager
-    @ObservedObject var kokoroManager: KokoroTTSManager
-    @ObservedObject var zipVoiceManager: ZipVoiceTTSManager
     @ObservedObject var tavernStore: TavernStore
 
     // Progressive-disclosure folding states (keep first screen clean & airy)
@@ -156,14 +154,9 @@ struct SettingsTabView: View {
     @State private var fetchingTTSModels = false
     @State private var fetchingTTSVoices = false
     @State private var testingOnlineTTS = false
-    @State private var testingKokoroTTS = false
-    @State private var testingZipVoiceTTS = false
     @State private var ttsStatusNote = ""
-    @State private var kokoroTestNote = ""
-    @State private var zipVoiceTestNote = ""
     @State private var showingTTSModelPicker = false
     @State private var showingTTSVoicePicker = false
-    @State private var showingZipVoiceManager = false
 
     @State private var offlineVoices: [OfflineVoiceOption] = []
 
@@ -300,14 +293,6 @@ struct SettingsTabView: View {
                     settings.rememberTTSVoice(picked)
                     ttsStatusNote = "已自动填入音色: \(picked)"
                 }
-                .preferredColorScheme(settings.appearanceMode.colorScheme)
-            }
-            .sheet(isPresented: $showingZipVoiceManager) {
-                ZipVoiceCloneManagerSheet(
-                    zipVoiceManager: zipVoiceManager,
-                    settings: settings,
-                    voiceManager: voiceManager
-                )
                 .preferredColorScheme(settings.appearanceMode.colorScheme)
             }
         }
@@ -535,10 +520,6 @@ struct SettingsTabView: View {
             // Collapsible detail config for the selected TTS engine
             DisclosureGroup(isExpanded: $expandTTSDetail) {
                 switch settings.ttsProvider {
-                case .localZipVoice:
-                    zipVoiceConfigControls
-                case .localKokoro:
-                    kokoroConfigControls
                 case .onlineOpenAI:
                     onlineTTSConfigControls
                 case .offlineSystem:
@@ -579,54 +560,6 @@ struct SettingsTabView: View {
     @ViewBuilder
     private var ttsQuickSummaryRow: some View {
         switch settings.ttsProvider {
-        case .localZipVoice:
-            let activeProf = zipVoiceManager.profile(for: settings.zipVoiceProfileID)
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(zipVoiceManager.isInstalled
-                         ? "音色：\(activeProf?.name ?? "请先添加样本")"
-                         : "未安装 ZipVoice 离线克隆包 (~162 MB)")
-                        .font(.caption.weight(.semibold))
-                    Text("纯 CPU INT8 克隆 · ~300 MB 内存不抢显存")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("管理克隆音色") {
-                    showingZipVoiceManager = true
-                }
-                .font(.caption.weight(.bold))
-                .buttonStyle(.borderedProminent)
-                .tint(AetherTheme.hotPink)
-            }
-
-        case .localKokoro:
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(kokoroManager.isInstalled ? "当前音色：#\(settings.kokoroSpeakerID)" : "未安装 Kokoro 语音包 (~176 MB)")
-                        .font(.caption.weight(.semibold))
-                    Text("103 种中英音色 · 完全离线")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if kokoroManager.isInstalled {
-                    Button {
-                        runKokoroPreview()
-                    } label: {
-                        if testingKokoroTTS { ProgressView().scaleEffect(0.8) } else { Text("试听") }
-                    }
-                    .font(.caption.weight(.bold))
-                    .buttonStyle(.bordered)
-                    .tint(AetherTheme.hotPink)
-                    .disabled(testingKokoroTTS)
-                } else {
-                    Button("展开下载") { expandTTSDetail = true }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(.bordered)
-                }
-            }
-
         case .onlineOpenAI:
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -651,9 +584,13 @@ struct SettingsTabView: View {
 
         case .offlineSystem:
             HStack {
-                Text("零额外体积兜底方案（苹果系统自带语音）")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("苹果系统离线语音（0 额外发热 · 毫秒跟读）")
+                        .font(.caption.weight(.semibold))
+                    Text("可在系统「辅助功能 → 朗读内容 → 声音」免费下载优质中文音色")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("试听") {
                     voiceManager.previewSystemOfflineTTS(voiceID: settings.offlineVoiceIdentifier, rate: settings.voiceRate)
@@ -661,126 +598,6 @@ struct SettingsTabView: View {
                 .font(.caption.weight(.bold))
                 .buttonStyle(.bordered)
             }
-        }
-    }
-
-    @ViewBuilder
-    private var zipVoiceConfigControls: some View {
-        if !zipVoiceManager.profiles.isEmpty {
-            Picker("选择当前克隆音色", selection: $settings.zipVoiceProfileID) {
-                ForEach(zipVoiceManager.profiles) { p in
-                    Text(p.name).tag(p.id.uuidString)
-                }
-            }
-        }
-
-        VStack(alignment: .leading) {
-            Text(String(format: "语速: %.2fx", settings.zipVoiceSpeed))
-            Slider(value: $settings.zipVoiceSpeed, in: 0.75...1.35, step: 0.05)
-        }
-
-        Stepper("生成精细度 (步数): \(settings.zipVoiceNumSteps) 步（推荐 4）", value: $settings.zipVoiceNumSteps, in: 2...8)
-
-        HStack(spacing: 10) {
-            Button {
-                showingZipVoiceManager = true
-            } label: {
-                Label("录制 / 导入样本", systemImage: "mic.badge.plus")
-                    .font(.caption.weight(.semibold))
-            }
-            .buttonStyle(.bordered)
-
-            if zipVoiceManager.isInstalled, let prof = zipVoiceManager.profile(for: settings.zipVoiceProfileID) {
-                Button {
-                    testingZipVoiceTTS = true
-                    zipVoiceTestNote = "正在离线克隆合成试听..."
-                    Task {
-                        zipVoiceTestNote = await voiceManager.previewZipVoiceTTS(
-                            profile: prof,
-                            speed: settings.zipVoiceSpeed,
-                            numSteps: settings.zipVoiceNumSteps
-                        )
-                        testingZipVoiceTTS = false
-                    }
-                } label: {
-                    if testingZipVoiceTTS { ProgressView().scaleEffect(0.8) } else { Label("试听克隆音色", systemImage: "play.circle.fill").font(.caption.weight(.semibold)) }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(AetherTheme.hotPink)
-                .disabled(testingZipVoiceTTS)
-            }
-        }
-
-        if zipVoiceManager.isLoadedInMemory {
-            Button("释放 ZipVoice 语音内存 (~300 MB)") {
-                zipVoiceManager.unloadEngine()
-                zipVoiceTestNote = "已释放 ZipVoice 内存"
-            }
-            .font(.caption)
-        }
-
-        if !zipVoiceTestNote.isEmpty {
-            Text(zipVoiceTestNote)
-                .font(.caption2)
-                .foregroundStyle(zipVoiceTestNote.hasPrefix("❌") ? .red : .secondary)
-        }
-    }
-
-    @ViewBuilder
-    private var kokoroConfigControls: some View {
-        Toggle("下载使用国内镜像 (hf-mirror.com)", isOn: $settings.kokoroUseMirror)
-
-        if kokoroManager.isDownloading {
-            VStack(alignment: .leading, spacing: 6) {
-                ProgressView(value: kokoroManager.downloadProgress)
-                    .tint(AetherTheme.hotPink)
-                HStack {
-                    Text(kokoroManager.downloadStatus).font(.caption2).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("取消", role: .destructive) { kokoroManager.cancelDownload() }.font(.caption)
-                }
-            }
-        } else if !kokoroManager.isInstalled {
-            Button {
-                kokoroManager.startDownload(useMirror: settings.kokoroUseMirror)
-            } label: {
-                Label("一键下载 Kokoro v1.1 语音包 (~176 MB)", systemImage: "icloud.and.arrow.down.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(AetherTheme.hotPink)
-            }
-        } else {
-            Picker("精选音色", selection: $settings.kokoroSpeakerID) {
-                ForEach(KokoroSpeakerPreset.curated) { preset in
-                    Text(preset.label).tag(preset.id)
-                }
-            }
-
-            Stepper("音色编号微调: #\(settings.kokoroSpeakerID)", value: $settings.kokoroSpeakerID, in: 0...102)
-
-            VStack(alignment: .leading) {
-                Text(String(format: "Kokoro 语速: %.2fx", settings.kokoroSpeed))
-                Slider(value: $settings.kokoroSpeed, in: 0.7...1.5, step: 0.05)
-            }
-
-            HStack {
-                if kokoroManager.isLoadedInMemory {
-                    Button("释放内存") {
-                        kokoroManager.unloadEngine()
-                        kokoroTestNote = "已释放 Kokoro 语音内存"
-                    }
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                }
-                Spacer()
-                Button("删除语音包", role: .destructive) {
-                    kokoroManager.deleteModel()
-                }
-                .font(.caption)
-            }
-        }
-
-        if !kokoroTestNote.isEmpty {
-            Text(kokoroTestNote).font(.caption2).foregroundStyle(.secondary)
         }
     }
 
@@ -929,17 +746,6 @@ struct SettingsTabView: View {
     }
 
     // MARK: Actions & Helpers
-
-    private func runKokoroPreview() {
-        testingKokoroTTS = true
-        kokoroTestNote = "正在合成试听..."
-        let sid = settings.kokoroSpeakerID
-        let spd = settings.kokoroSpeed
-        Task {
-            kokoroTestNote = await voiceManager.previewKokoroTTS(speakerID: sid, speed: spd)
-            testingKokoroTTS = false
-        }
-    }
 
     private func runOnlineTTSPreview() {
         saveTTSConfig(silent: true)

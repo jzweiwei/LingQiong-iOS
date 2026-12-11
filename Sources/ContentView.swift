@@ -8,8 +8,6 @@ struct ContentView: View {
     @StateObject private var chatVM = ChatViewModel()
     @StateObject private var voiceManager = VoiceManager()
     @StateObject private var hfDownloader = HFModelDownloader()
-    @StateObject private var kokoroManager = KokoroTTSManager()
-    @StateObject private var zipVoiceManager = ZipVoiceTTSManager()
     @StateObject private var tavernStore = TavernStore()
 
     var body: some View {
@@ -19,8 +17,6 @@ struct ContentView: View {
                 modelManager: modelManager,
                 settings: settings,
                 voiceManager: voiceManager,
-                kokoroManager: kokoroManager,
-                zipVoiceManager: zipVoiceManager,
                 tavernStore: tavernStore
             )
                 .tabItem {
@@ -31,10 +27,7 @@ struct ContentView: View {
                 modelManager: modelManager,
                 chatVM: chatVM,
                 settings: settings,
-                hfDownloader: hfDownloader,
-                kokoroManager: kokoroManager,
-                zipVoiceManager: zipVoiceManager,
-                voiceManager: voiceManager
+                hfDownloader: hfDownloader
             )
                 .tabItem {
                     Label("模型", systemImage: "cpu.fill")
@@ -44,8 +37,6 @@ struct ContentView: View {
             SettingsTabView(
                 settings: settings,
                 voiceManager: voiceManager,
-                kokoroManager: kokoroManager,
-                zipVoiceManager: zipVoiceManager,
                 tavernStore: tavernStore
             )
                 .tabItem {
@@ -55,15 +46,6 @@ struct ContentView: View {
         .tint(AetherTheme.hotPink)
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .onAppear {
-            voiceManager.kokoroManager = kokoroManager
-            voiceManager.zipVoiceManager = zipVoiceManager
-            // Mutual RAM release: never keep both ZipVoice and Kokoro loaded alongside 35B LLM
-            zipVoiceManager.onBeforeLoadEngine = { [weak kokoroManager] in
-                kokoroManager?.unloadEngine()
-            }
-            kokoroManager.onBeforeLoadEngine = { [weak zipVoiceManager] in
-                zipVoiceManager?.unloadEngine()
-            }
             hfDownloader.onFileFinished = {
                 modelManager.scanDocuments(autoSelectIfEmpty: false)
             }
@@ -78,8 +60,6 @@ private struct ChatTabView: View {
     @ObservedObject var modelManager: ModelManager
     @ObservedObject var settings: AppSettings
     @ObservedObject var voiceManager: VoiceManager
-    @ObservedObject var kokoroManager: KokoroTTSManager
-    @ObservedObject var zipVoiceManager: ZipVoiceTTSManager
     @ObservedObject var tavernStore: TavernStore
 
     @State private var selectedPhotoItem: PhotosPickerItem?
@@ -87,7 +67,6 @@ private struct ChatTabView: View {
     @State private var showingHistory = false
     @State private var showingImageGenSheet = false
     @State private var showingTavernWorkshop = false
-    @State private var showingZipVoiceSheet = false
     @State private var editingMessage: ChatBubble?
     @State private var imageGenPrompt = ""
 
@@ -246,14 +225,6 @@ private struct ChatTabView: View {
             )
             .preferredColorScheme(settings.appearanceMode.colorScheme)
         }
-        .sheet(isPresented: $showingZipVoiceSheet) {
-            ZipVoiceCloneManagerSheet(
-                zipVoiceManager: zipVoiceManager,
-                settings: settings,
-                voiceManager: voiceManager
-            )
-            .preferredColorScheme(settings.appearanceMode.colorScheme)
-        }
         .sheet(item: $editingMessage) { target in
             MessageEditorSheet(initialText: target.text) { updated in
                 chatVM.editMessage(id: target.id, newText: updated)
@@ -376,35 +347,6 @@ private struct ChatTabView: View {
 
                 Button {
                     settings.voiceSpeakReplies = true
-                    settings.ttsProvider = .localZipVoice
-                    if zipVoiceManager.isInstalled {
-                        let name = zipVoiceManager.profile(for: settings.zipVoiceProfileID)?.name ?? "默认样本"
-                        chatVM.showToast("已切换：ZipVoice 离线克隆 (\(name))")
-                    } else {
-                        showingZipVoiceSheet = true
-                    }
-                } label: {
-                    Label(
-                        zipVoiceManager.isInstalled ? "ZipVoice 离线克隆" : "ZipVoice 离线克隆（待下载）",
-                        systemImage: (settings.voiceSpeakReplies && settings.ttsProvider == .localZipVoice) ? "checkmark.circle.fill" : "person.wave.2"
-                    )
-                }
-
-                Button {
-                    settings.voiceSpeakReplies = true
-                    settings.ttsProvider = .localKokoro
-                    chatVM.showToast(kokoroManager.isInstalled
-                                     ? "已切换：离线神经 Kokoro (#\(settings.kokoroSpeakerID))"
-                                     : "已选 Kokoro（请到「模型」页下载 176 MB 语音包）")
-                } label: {
-                    Label(
-                        kokoroManager.isInstalled ? "离线神经 Kokoro" : "离线神经 Kokoro（待下载）",
-                        systemImage: (settings.voiceSpeakReplies && settings.ttsProvider == .localKokoro) ? "checkmark.circle.fill" : "waveform.circle"
-                    )
-                }
-
-                Button {
-                    settings.voiceSpeakReplies = true
                     settings.ttsProvider = .onlineOpenAI
                     chatVM.showToast("已切换：在线兼容 TTS (\(settings.ttsVoiceName.isEmpty ? "默认" : settings.ttsVoiceName))")
                 } label: {
@@ -426,12 +368,6 @@ private struct ChatTabView: View {
                 }
 
                 Divider()
-
-                Button {
-                    showingZipVoiceSheet = true
-                } label: {
-                    Label("管理克隆音色样本...", systemImage: "mic.badge.plus")
-                }
 
                 Button {
                     voiceManager.stopSpeaking()
@@ -458,7 +394,7 @@ private struct ChatTabView: View {
                 .foregroundStyle(
                     !settings.voiceSpeakReplies
                         ? AetherTheme.textMuted
-                        : (voiceManager.isSpeaking || settings.ttsProvider == .localZipVoice || settings.ttsProvider == .localKokoro ? AetherTheme.hotPink : AetherTheme.cyanGlow)
+                        : (voiceManager.isSpeaking || settings.ttsProvider == .offlineSystem ? AetherTheme.hotPink : AetherTheme.cyanGlow)
                 )
                 .padding(.horizontal, 10)
                 .frame(height: 34)
@@ -646,11 +582,6 @@ private struct ChatTabView: View {
                         showingImageGenSheet = true
                     } label: {
                         Label("云端 AI 生图", systemImage: "wand.and.stars")
-                    }
-                    Button {
-                        showingZipVoiceSheet = true
-                    } label: {
-                        Label("离线克隆音色 (ZipVoice)", systemImage: "person.wave.2")
                     }
                 } label: {
                     Label("扩展功能 ▾", systemImage: "square.grid.2x2")
@@ -1269,26 +1200,13 @@ private struct ModelsTabView: View {
     @ObservedObject var chatVM: ChatViewModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var hfDownloader: HFModelDownloader
-    @ObservedObject var kokoroManager: KokoroTTSManager
-    @ObservedObject var zipVoiceManager: ZipVoiceTTSManager
-    @ObservedObject var voiceManager: VoiceManager
 
     @State private var subTab = 0
     @State private var showingTextPicker = false
     @State private var showingVisionPicker = false
-    @State private var showingZipVoiceSheet = false
     @State private var pendingDeleteFile: DiscoveredGGUF?
 
-    // Progressive disclosure folding states to keep first screen clean
     @State private var expandImportAndFiles = false
-    @State private var expandOfflineVoicePacks = false
-
-    private var offlineVoicePackBadge: String {
-        var tags: [String] = []
-        if zipVoiceManager.isInstalled { tags.append("ZipVoice ✓") }
-        if kokoroManager.isInstalled { tags.append("Kokoro ✓") }
-        return tags.isEmpty ? "未安装" : tags.joined(separator: " · ")
-    }
 
     private var ggufType: UTType {
         UTType(filenameExtension: "gguf") ?? .data
@@ -1511,90 +1429,11 @@ private struct ModelsTabView: View {
                     }
                 }
             }
-
-            // 3. Folded Offline Neural TTS Voice Packs (ZipVoice Cloning + Kokoro)
-            Section {
-                DisclosureGroup(isExpanded: $expandOfflineVoicePacks) {
-                    // ZipVoice Zero-Shot Voice Cloning (~162 MB, ~300 MB CPU RAM)
-                    HStack(spacing: 10) {
-                        Image(systemName: zipVoiceManager.isInstalled ? "person.wave.2.fill" : "person.wave.2")
-                            .foregroundStyle(zipVoiceManager.isInstalled ? .green : AetherTheme.hotPink)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("ZipVoice 离线零样本克隆 (~162 MB)")
-                                .font(.subheadline.weight(.semibold))
-                            Text(zipVoiceManager.isInstalled
-                                 ? "已就绪 · \(zipVoiceManager.profiles.count) 个克隆音色 · CPU INT8 不抢显存"
-                                 : "3–10秒任意音频离线克隆，仅占 ~300 MB 内存")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(zipVoiceManager.isInstalled ? "管理" : "下载") {
-                            showingZipVoiceSheet = true
-                        }
-                        .font(.caption.weight(.bold))
-                        .buttonStyle(.borderedProminent)
-                        .tint(AetherTheme.hotPink)
-                    }
-
-                    // Kokoro v1.1 (~176 MB)
-                    HStack(spacing: 10) {
-                        Image(systemName: kokoroManager.isInstalled ? "waveform.badge.checkmark" : "waveform.badge.plus")
-                            .foregroundStyle(kokoroManager.isInstalled ? .green : AetherTheme.lavender)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Kokoro v1.1 离线语音 (~176 MB)")
-                                .font(.subheadline.weight(.semibold))
-                            Text(kokoroManager.isInstalled ? "已安装 · 103 种预设中英音色" : "轻量多音色离线包（无需参考样本）")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if kokoroManager.isDownloading {
-                            Text("\(Int(kokoroManager.downloadProgress * 100))%")
-                                .font(.caption.monospaced().weight(.bold))
-                                .foregroundStyle(AetherTheme.hotPink)
-                        } else if !kokoroManager.isInstalled {
-                            Button("下载") {
-                                kokoroManager.startDownload(useMirror: settings.kokoroUseMirror)
-                            }
-                            .font(.caption.weight(.semibold))
-                            .buttonStyle(.bordered)
-                        } else {
-                            Button("删除", role: .destructive) {
-                                kokoroManager.deleteModel()
-                            }
-                            .font(.caption)
-                            .buttonStyle(.borderless)
-                        }
-                    }
-
-                    if kokoroManager.isDownloading {
-                        ProgressView(value: kokoroManager.downloadProgress)
-                            .tint(AetherTheme.hotPink)
-                    }
-                } label: {
-                    HStack {
-                        Label("离线语音引擎包", systemImage: "waveform")
-                        Spacer()
-                        Text(offlineVoicePackBadge)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
         }
         .onAppear {
             if !modelManager.isReady {
                 expandImportAndFiles = true
             }
-        }
-        .sheet(isPresented: $showingZipVoiceSheet) {
-            ZipVoiceCloneManagerSheet(
-                zipVoiceManager: zipVoiceManager,
-                settings: settings,
-                voiceManager: voiceManager
-            )
-            .preferredColorScheme(settings.appearanceMode.colorScheme)
         }
         .alert(
             "确认永久删除模型文件？",

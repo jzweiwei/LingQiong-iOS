@@ -223,7 +223,7 @@ struct TavernWorkshopView: View {
                                             .padding(.vertical, 2)
                                             .background(AetherTheme.hotPink.opacity(0.15), in: Capsule())
                                     }
-                                    if !card.preferredOnlineVoice.isEmpty || card.preferredKokoroSpeakerID != nil {
+                                    if !card.preferredOnlineVoice.isEmpty {
                                         Image(systemName: "waveform")
                                             .font(.caption2)
                                             .foregroundStyle(AetherTheme.cyanGlow)
@@ -472,8 +472,6 @@ private struct CharacterEditorSheet: View {
     @State private var avatarFilename: String?
     @State private var backgroundFilename: String?
     @State private var preferredOnlineVoice: String
-    @State private var useCustomKokoroSpeaker: Bool
-    @State private var preferredKokoroSpeakerID: Int
     @State private var statusBarEnabled: Bool
     @State private var statusFieldsText: String
 
@@ -494,8 +492,6 @@ private struct CharacterEditorSheet: View {
         _avatarFilename = State(initialValue: card?.avatarFilename)
         _backgroundFilename = State(initialValue: card?.backgroundFilename)
         _preferredOnlineVoice = State(initialValue: card?.preferredOnlineVoice ?? "")
-        _useCustomKokoroSpeaker = State(initialValue: card?.preferredKokoroSpeakerID != nil)
-        _preferredKokoroSpeakerID = State(initialValue: card?.preferredKokoroSpeakerID ?? 3)
         _statusBarEnabled = State(initialValue: card?.statusBarEnabled ?? false)
         _statusFieldsText = State(initialValue: (card?.statusFields ?? ["时间", "地点", "心情", "好感"]).joined(separator: ", "))
     }
@@ -577,10 +573,6 @@ private struct CharacterEditorSheet: View {
                             }
                         }
                     }
-                    Toggle("绑定专属离线 Kokoro 音色 ID", isOn: $useCustomKokoroSpeaker)
-                    if useCustomKokoroSpeaker {
-                        Stepper("Kokoro 音色 #\(preferredKokoroSpeakerID)", value: $preferredKokoroSpeakerID, in: 0...102)
-                    }
                 }
             }
             .navigationTitle(existingCard == nil ? "新建角色卡" : "编辑角色卡")
@@ -608,7 +600,6 @@ private struct CharacterEditorSheet: View {
                             avatarFilename: avatarFilename,
                             backgroundFilename: backgroundFilename,
                             preferredOnlineVoice: preferredOnlineVoice.trimmingCharacters(in: .whitespacesAndNewlines),
-                            preferredKokoroSpeakerID: useCustomKokoroSpeaker ? preferredKokoroSpeakerID : nil,
                             statusBarEnabled: statusBarEnabled,
                             statusFields: fields.isEmpty ? ["时间", "地点", "心情", "好感"] : fields,
                             createdAt: existingCard?.createdAt ?? Date()

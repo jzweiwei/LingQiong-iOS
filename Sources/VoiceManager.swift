@@ -18,11 +18,6 @@ struct TTSConfig: Sendable {
     let provider: VoiceTTSProvider
     let offlineVoiceIdentifier: String
     let offlineRate: Float
-    let kokoroSpeakerID: Int
-    let kokoroSpeed: Float
-    let zipVoiceProfileID: String
-    let zipVoiceSpeed: Float
-    let zipVoiceNumSteps: Int
     let autoFallbackOffline: Bool
     let onlineBaseURL: String
     let onlineAPIKey: String
@@ -33,7 +28,7 @@ struct TTSConfig: Sendable {
     let onlineStyleInstruction: String
 }
 
-/// On-device offline speech recognition + 3-engine streaming TTS (Kokoro Neural / Online Compatible / System Offline).
+/// On-device offline speech recognition + hybrid TTS (Online Compatible API + Zero-Heat Apple System Offline).
 @MainActor
 final class VoiceManager: NSObject, ObservableObject {
     @Published var isListening = false
@@ -41,9 +36,6 @@ final class VoiceManager: NSObject, ObservableObject {
     @Published var liveTranscript = ""
     @Published var voiceError: String?
     @Published var activeTTSBadge: String = ""
-
-    weak var kokoroManager: KokoroTTSManager?
-    weak var zipVoiceManager: ZipVoiceTTSManager?
 
     var onTranscriptFinalized: ((String) -> Void)?
     var onFinishedSpeakingAll: (() -> Void)?
@@ -65,11 +57,6 @@ final class VoiceManager: NSObject, ObservableObject {
         provider: .offlineSystem,
         offlineVoiceIdentifier: "",
         offlineRate: 0.52,
-        kokoroSpeakerID: 3,
-        kokoroSpeed: 1.05,
-        zipVoiceProfileID: "",
-        zipVoiceSpeed: 1.0,
-        zipVoiceNumSteps: 4,
         autoFallbackOffline: true,
         onlineBaseURL: "",
         onlineAPIKey: "",
@@ -105,6 +92,18 @@ final class VoiceManager: NSObject, ObservableObject {
     override init() {
         super.init()
         synthesizer.delegate = self
+        Self.cleanupRemovedOfflineTTSModels()
+    }
+
+    /// Reclaims storage from removed legacy local neural TTS packs (Kokoro / ZipVoice) on upgrade.
+    private static func cleanupRemovedOfflineTTSModels() {
+        let base = ConversationStore.appSupportDirectory
+        for folder in ["KokoroTTS_v1_1", "ZipVoiceTTS"] {
+            let url = base.appendingPathComponent(folder, isDirectory: true)
+            if FileManager.default.fileExists(atPath: url.path) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
     }
 
     // MARK: - Voice Discovery & Dedicated Per-Engine Previews
@@ -155,21 +154,13 @@ final class VoiceManager: NSObject, ObservableObject {
 
     func makeConfig(
         from settings: AppSettings,
-        onlineVoiceOverride: String? = nil,
-        kokoroSpeakerOverride: Int? = nil,
-        zipVoiceProfileOverride: String? = nil
+        onlineVoiceOverride: String? = nil
     ) -> TTSConfig {
         let overrideVoice = onlineVoiceOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let overrideZip = zipVoiceProfileOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return TTSConfig(
             provider: settings.ttsProvider,
             offlineVoiceIdentifier: settings.offlineVoiceIdentifier,
             offlineRate: settings.voiceRate,
-            kokoroSpeakerID: kokoroSpeakerOverride ?? settings.kokoroSpeakerID,
-            kokoroSpeed: settings.kokoroSpeed,
-            zipVoiceProfileID: overrideZip.isEmpty ? settings.zipVoiceProfileID : overrideZip,
-            zipVoiceSpeed: settings.zipVoiceSpeed,
-            zipVoiceNumSteps: settings.zipVoiceNumSteps,
             autoFallbackOffline: settings.ttsAutoFallbackOffline,
             onlineBaseURL: settings.effectiveTTSBaseURL,
             onlineAPIKey: settings.effectiveTTSAPIKey,
@@ -225,71 +216,12 @@ final class VoiceManager: NSObject, ObservableObject {
         }
     }
 
-    /// Direct offline Kokoro v1.1 neural TTS preview.
-    func previewKokoroTTS(speakerID: Int, speed: Float) async -> String {
-        stopSpeaking()
-        guard let kokoro = kokoroManager, kokoro.isInstalled else {
-            return "❌ 请先点击上方下载 Kokoro v1.1 中文语音包 (~176 MB)"
-        }
-        configurePlaybackSession()
-        let sample = speakerID <= 2
-            ? "Hello! This is LingQiong speaking completely offline with Kokoro."
-            : "你好，我是灵穹离线神经语音，飞行模式下也能像真人一样陪你聊天。"
-        do {
-            let start = Date()
-            let wav = try await kokoro.synthesizeWAV(text: sample, speakerID: speakerID, speed: speed)
-            let elapsed = Date().timeIntervalSince(start)
-            let player = try AVAudioPlayer(data: wav)
-            player.delegate = self
-            player.prepareToPlay()
-            self.audioPlayer = player
-            self.playingAudioSlot = true
-            self.isSpeaking = true
-            self.activeTTSBadge = "Kokoro #\(speakerID)"
-            player.play()
-            return String(format: "✅ Kokoro 音色 #%d 试听中（离线合成 %.2fs）", speakerID, elapsed)
-        } catch {
-            return "❌ Kokoro 试听失败: \(error.localizedDescription)"
-        }
-    }
-
-    /// Direct offline ZipVoice zero-shot cloning preview.
-    func previewZipVoiceTTS(profile: ZipVoiceProfile, speed: Float, numSteps: Int) async -> String {
-        stopSpeaking()
-        guard let zip = zipVoiceManager, zip.isInstalled else {
-            return "❌ 请先下载 ZipVoice 离线克隆模型包 (~162 MB)"
-        }
-        configurePlaybackSession()
-        let sample = "你好，这是灵穹的离线音色克隆试听。飞行模式下也能用你喜欢的声音陪你聊天。"
-        do {
-            let start = Date()
-            let wav = try await zip.synthesizeWAV(text: sample, profile: profile, speed: speed, numSteps: numSteps)
-            let elapsed = Date().timeIntervalSince(start)
-            let player = try AVAudioPlayer(data: wav)
-            player.delegate = self
-            player.prepareToPlay()
-            self.audioPlayer = player
-            self.playingAudioSlot = true
-            self.isSpeaking = true
-            self.activeTTSBadge = "克隆: \(profile.name)"
-            player.play()
-            return String(format: "✅ 克隆音色「%@」试听中（CPU 离线合成 %.2fs）", profile.name, elapsed)
-        } catch {
-            return "❌ ZipVoice 克隆试听失败: \(error.localizedDescription)"
-        }
-    }
-
     /// Direct Apple system offline TTS preview.
     func previewSystemOfflineTTS(voiceID: String, rate: Float) {
         let cfg = TTSConfig(
             provider: .offlineSystem,
             offlineVoiceIdentifier: voiceID,
             offlineRate: rate,
-            kokoroSpeakerID: 3,
-            kokoroSpeed: 1.0,
-            zipVoiceProfileID: "",
-            zipVoiceSpeed: 1.0,
-            zipVoiceNumSteps: 4,
             autoFallbackOffline: true,
             onlineBaseURL: "",
             onlineAPIKey: "",
@@ -500,21 +432,8 @@ final class VoiceManager: NSObject, ObservableObject {
         streamFinished = false
 
         switch config.provider {
-        case .localZipVoice:
-            if zipVoiceManager?.isInstalled == true,
-               let prof = zipVoiceManager?.profile(for: config.zipVoiceProfileID) {
-                activeTTSBadge = "克隆: \(prof.name)"
-            } else {
-                activeTTSBadge = "系统离线 (未装 ZipVoice)"
-            }
-        case .localKokoro:
-            if kokoroManager?.isInstalled == true {
-                activeTTSBadge = "Kokoro 离线"
-            } else {
-                activeTTSBadge = "系统离线 (未装 Kokoro)"
-            }
         case .onlineOpenAI:
-            activeTTSBadge = config.onlineAPIKey.trimmingCharacters(in: .whitespaces).isEmpty ? "离线回落" : "在线 TTS"
+            activeTTSBadge = config.onlineAPIKey.trimmingCharacters(in: .whitespaces).isEmpty ? "系统离线" : "在线 TTS"
         case .offlineSystem:
             activeTTSBadge = "系统离线"
         }
@@ -639,24 +558,6 @@ final class VoiceManager: NSObject, ObservableObject {
         guard !cleaned.isEmpty else { return }
 
         switch activeConfig.provider {
-        case .localZipVoice:
-            if zipVoiceManager?.isInstalled == true,
-               let profile = zipVoiceManager?.profile(for: activeConfig.zipVoiceProfileID),
-               !profile.referenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                enqueueZipVoiceTTS(cleaned, profile: profile)
-            } else if kokoroManager?.isInstalled == true {
-                enqueueKokoroTTS(cleaned)
-            } else {
-                enqueueSystemOfflineTTS(cleaned)
-            }
-
-        case .localKokoro:
-            if kokoroManager?.isInstalled == true {
-                enqueueKokoroTTS(cleaned)
-            } else {
-                enqueueSystemOfflineTTS(cleaned)
-            }
-
         case .onlineOpenAI:
             let hasKey = !activeConfig.onlineAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if !fellBackThisTurn && hasKey {
@@ -671,84 +572,8 @@ final class VoiceManager: NSObject, ObservableObject {
     }
 
     private func enqueueOfflineFallback(_ cleaned: String) {
-        if zipVoiceManager?.isInstalled == true,
-           let prof = zipVoiceManager?.profile(for: activeConfig.zipVoiceProfileID),
-           !prof.referenceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            activeTTSBadge = "ZipVoice (离线回落)"
-            enqueueZipVoiceTTS(cleaned, profile: prof)
-        } else if kokoroManager?.isInstalled == true {
-            activeTTSBadge = "Kokoro (离线回落)"
-            enqueueKokoroTTS(cleaned)
-        } else {
-            activeTTSBadge = "系统离线 (回落)"
-            enqueueSystemOfflineTTS(cleaned)
-        }
-    }
-
-    private func enqueueZipVoiceTTS(_ text: String, profile: ZipVoiceProfile) {
-        guard let zip = zipVoiceManager else {
-            enqueueSystemOfflineTTS(text)
-            return
-        }
-        let genID = speechGenerationID
-        let spd = activeConfig.zipVoiceSpeed
-        let steps = activeConfig.zipVoiceNumSteps
-        let slot = AudioSlot(sentence: text)
-        audioQueue.append(slot)
-        isSpeaking = true
-
-        slot.task = Task { [weak self] in
-            do {
-                let wav = try await zip.synthesizeWAV(text: text, profile: profile, speed: spd, numSteps: steps)
-                await MainActor.run {
-                    guard let self, self.speechGenerationID == genID else { return }
-                    slot.audioData = wav
-                    slot.ready = true
-                    self.pumpAudioQueue()
-                }
-            } catch {
-                await MainActor.run {
-                    guard let self, self.speechGenerationID == genID else { return }
-                    slot.failed = true
-                    slot.ready = true
-                    self.voiceError = "ZipVoice 克隆合成出错: \(error.localizedDescription)"
-                    self.pumpAudioQueue()
-                }
-            }
-        }
-    }
-
-    private func enqueueKokoroTTS(_ text: String) {
-        guard let kokoro = kokoroManager else {
-            enqueueSystemOfflineTTS(text)
-            return
-        }
-        let genID = speechGenerationID
-        let sid = activeConfig.kokoroSpeakerID
-        let spd = activeConfig.kokoroSpeed
-        let slot = AudioSlot(sentence: text)
-        audioQueue.append(slot)
-        isSpeaking = true
-
-        slot.task = Task { [weak self] in
-            do {
-                let wav = try await kokoro.synthesizeWAV(text: text, speakerID: sid, speed: spd)
-                await MainActor.run {
-                    guard let self, self.speechGenerationID == genID else { return }
-                    slot.audioData = wav
-                    slot.ready = true
-                    self.pumpAudioQueue()
-                }
-            } catch {
-                await MainActor.run {
-                    guard let self, self.speechGenerationID == genID else { return }
-                    slot.failed = true
-                    slot.ready = true
-                    self.voiceError = "Kokoro 合成出错: \(error.localizedDescription)"
-                    self.pumpAudioQueue()
-                }
-            }
-        }
+        activeTTSBadge = "系统离线 (回落)"
+        enqueueSystemOfflineTTS(cleaned)
     }
 
     private func enqueueOnlineTTS(_ text: String) {
@@ -781,8 +606,7 @@ final class VoiceManager: NSObject, ObservableObject {
                     guard let self, self.speechGenerationID == genID else { return }
                     slot.failed = true
                     slot.ready = true
-                    let fallbackTarget = (self.kokoroManager?.isInstalled == true) ? "Kokoro 离线神经音色" : "系统离线音色"
-                    self.voiceError = "在线 TTS 失败，\(cfg.autoFallbackOffline ? "已自动回落到 \(fallbackTarget)" : error.localizedDescription)"
+                    self.voiceError = "在线 TTS 失败，\(cfg.autoFallbackOffline ? "已自动回落到系统离线音色" : error.localizedDescription)"
                     if cfg.autoFallbackOffline {
                         self.fellBackThisTurn = true
                     }
@@ -817,8 +641,6 @@ final class VoiceManager: NSObject, ObservableObject {
 
         if activeConfig.provider == .onlineOpenAI && activeConfig.autoFallbackOffline {
             enqueueOfflineFallback(head.sentence)
-        } else if activeConfig.provider == .localZipVoice || activeConfig.provider == .localKokoro {
-            enqueueSystemOfflineTTS(head.sentence)
         }
         pumpAudioQueue()
     }

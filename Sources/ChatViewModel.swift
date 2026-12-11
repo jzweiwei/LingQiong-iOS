@@ -249,9 +249,7 @@ final class ChatViewModel: ObservableObject {
         let card = tavernStore?.character(for: activeRoleplayCardID)
         return voiceManager.makeConfig(
             from: settings,
-            onlineVoiceOverride: card?.preferredOnlineVoice,
-            kokoroSpeakerOverride: card?.preferredKokoroSpeakerID,
-            zipVoiceProfileOverride: card?.preferredZipVoiceProfileID
+            onlineVoiceOverride: card?.preferredOnlineVoice
         )
     }
 

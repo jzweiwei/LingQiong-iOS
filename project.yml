@@ -8,9 +8,6 @@ options:
 packages:
   PocketQwen:
     path: Packages/PocketQwen
-  sherpa-onnx:
-    url: https://github.com/k2-fsa/sherpa-onnx
-    exactVersion: 2.0.4
 
 targets:
   PocketQwen4:
@@ -23,9 +20,6 @@ targets:
     dependencies:
       - package: PocketQwen
         product: PocketQwen
-      - package: sherpa-onnx
-        product: sherpa-onnx
-      - sdk: libbz2.tbd
     entitlements:
       path: PocketQwen4.entitlements
       properties:
@@ -34,8 +28,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: 灵穹
-        CFBundleShortVersionString: "1.6.2"
-        CFBundleVersion: "15"
+        CFBundleShortVersionString: "1.7.0"
+        CFBundleVersion: "16"
         LSRequiresIPhoneOS: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -61,7 +55,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.local.pocketqwen4
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "6.0"
-        SWIFT_OBJC_BRIDGING_HEADER: Sources/PocketQwen4-Bridging-Header.h
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
         LD_RUNPATH_SEARCH_PATHS:
