@@ -35,6 +35,7 @@ struct ContentView: View {
                 .tabItem {
                     Label("模型", systemImage: "cpu.fill")
                 }
+                .badge(hfDownloader.tabBadgeText)
 
             SettingsTabView(
                 settings: settings,
@@ -1256,6 +1257,10 @@ private struct ModelsTabView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
 
+                if let active = hfDownloader.activeDownloadTask {
+                    pinnedDownloadProgressBanner(active)
+                }
+
                 if subTab == 0 {
                     localModelsList
                 } else {
@@ -1264,6 +1269,57 @@ private struct ModelsTabView: View {
             }
             .navigationTitle("模型")
             .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func pinnedDownloadProgressBanner(_ task: HFDownloadTaskState) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(AetherTheme.hotPink)
+                Text(task.file.localFileName)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(AetherTheme.textPrimary)
+                    .lineLimit(1)
+                Spacer()
+                Text(String(format: "%.1f%%", task.progress * 100))
+                    .font(.caption.monospaced().weight(.bold))
+                    .foregroundStyle(AetherTheme.hotPink)
+                Button {
+                    hfDownloader.pauseTask(id: task.id)
+                } label: {
+                    Text("暂停")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AetherTheme.lavender)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(AetherTheme.surfaceRaised, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            ProgressView(value: task.progress)
+                .tint(AetherTheme.hotPink)
+
+            HStack {
+                Text(task.formattedProgress)
+                Spacer()
+                if task.phase == .downloading {
+                    Text("\(task.formattedSpeed) \(task.formattedETA)")
+                        .foregroundStyle(AetherTheme.hotPink)
+                } else {
+                    Text("排队准备中...")
+                }
+            }
+            .font(.system(size: 10, design: .monospaced))
+            .foregroundStyle(AetherTheme.textMuted)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(AetherTheme.surface)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(AetherTheme.border.opacity(0.6)).frame(height: 0.6)
         }
     }
 

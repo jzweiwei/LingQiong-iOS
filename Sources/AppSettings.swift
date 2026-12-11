@@ -275,7 +275,7 @@ final class AppSettings: ObservableObject {
         self.offlineVoiceIdentifier = d.string(forKey: "pq.offlineVoiceIdentifier") ?? ""
         self.kokoroSpeakerID = d.object(forKey: "pq.kokoroSpeakerID") as? Int ?? 3
         self.kokoroSpeed = d.object(forKey: "pq.kokoroSpeed") as? Float ?? 1.05
-        self.kokoroUseMirror = d.object(forKey: "pq.kokoroUseMirror") as? Bool ?? false
+        self.kokoroUseMirror = d.object(forKey: "pq.kokoroUseMirror") as? Bool ?? true
         self.ttsProviderRaw = d.string(forKey: "pq.ttsProvider") ?? VoiceTTSProvider.offlineSystem.rawValue
         self.ttsAutoFallbackOffline = d.object(forKey: "pq.ttsAutoFallbackOffline") as? Bool ?? true
         self.ttsUseSeparateEndpoint = d.object(forKey: "pq.ttsUseSeparateEndpoint") as? Bool ?? false

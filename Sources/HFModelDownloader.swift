@@ -7,10 +7,11 @@ struct HFRepoPreset: Identifiable, Hashable {
     let subtitle: String
 
     static let curated: [HFRepoPreset] = [
-        HFRepoPreset(id: "atomic", repo: "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF", subtitle: "热门去审查 · IQ2_XS / IQ3_S / Q4_K_M"),
+        HFRepoPreset(id: "nokeep", repo: "nokeepai/Qwen4-35B-A3B-Unbound-GGUF", subtitle: "口碑极佳 · IQ4_XS 32GB 日常聊天自然无腔调"),
+        HFRepoPreset(id: "atomic", repo: "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF", subtitle: "热门去审查 · IQ2_XS / IQ3_S / IQ4_XS"),
+        HFRepoPreset(id: "dealign", repo: "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF", subtitle: "DealignAI 去审查 · Q4_K_M 综合质量高"),
         HFRepoPreset(id: "openunc", repo: "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF", subtitle: "去审查版 · 保留完整视觉与 MTP"),
         HFRepoPreset(id: "sc117", repo: "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF", subtitle: "UD 动态量化去审查"),
-        HFRepoPreset(id: "dealign", repo: "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF", subtitle: "DealignAI 去审查"),
         HFRepoPreset(id: "unsloth", repo: "unsloth/Qwen4-35B-A3B-GGUF", subtitle: "Unsloth 原版 UD 量化"),
     ]
 }
@@ -188,13 +189,16 @@ private actor ChunkCoordinator {
 
 @MainActor
 final class HFModelDownloader: ObservableObject {
-    @Published var repoInput: String = "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF"
-    @Published var useMirror: Bool = false
+    @Published var repoInput: String = "nokeepai/Qwen4-35B-A3B-Unbound-GGUF"
+    @Published var useMirror: Bool {
+        didSet { UserDefaults.standard.set(useMirror, forKey: "pq.hfUseMirror") }
+    }
     @Published var hfToken: String = ""
     @Published var threadCount: Int = 4
 
     @Published var isFetchingRepo: Bool = false
     @Published var fetchError: String?
+    @Published var fetchNotice: String?
     @Published var groups: [HFDownloadGroup] = []
     @Published var tasks: [HFDownloadTaskState] = []
 
@@ -202,6 +206,43 @@ final class HFModelDownloader: ObservableObject {
 
     private var activeTaskID: String?
     private var activeSwiftTask: Task<Void, Never>?
+
+    var activeDownloadTask: HFDownloadTaskState? {
+        tasks.first { $0.phase == .downloading } ?? tasks.first { $0.phase == .queued }
+    }
+
+    var tabBadgeText: String? {
+        guard let active = activeDownloadTask else { return nil }
+        if active.phase == .downloading {
+            return "\(Int((active.progress * 100).rounded()))%"
+        }
+        return "队列"
+    }
+
+    func taskState(for file: HFRemoteFile) -> HFDownloadTaskState? {
+        tasks.first { $0.id == file.id }
+    }
+
+    func groupProgressInfo(for group: HFDownloadGroup) -> (activePhase: HFDownloadTaskState.Phase, downloaded: Int64, total: Int64, speed: Double)? {
+        let matched = group.files.compactMap { taskState(for: $0) }
+        guard !matched.isEmpty else { return nil }
+        let phase: HFDownloadTaskState.Phase
+        if matched.contains(where: { $0.phase == .downloading }) {
+            phase = .downloading
+        } else if matched.contains(where: { $0.phase == .queued }) {
+            phase = .queued
+        } else if matched.contains(where: { $0.phase == .failed }) {
+            phase = .failed
+        } else if matched.contains(where: { $0.phase == .paused }) {
+            phase = .paused
+        } else {
+            phase = .completed
+        }
+        let downloaded = matched.reduce(Int64(0)) { $0 + $1.downloadedBytes }
+        let total = max(group.totalBytes, matched.reduce(Int64(0)) { $0 + $1.totalBytes })
+        let speed = matched.first(where: { $0.phase == .downloading })?.speedBytesPerSec ?? 0
+        return (phase, downloaded, total, speed)
+    }
 
     private var documentsURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -224,6 +265,12 @@ final class HFModelDownloader: ObservableObject {
     }
 
     init() {
+        if let saved = UserDefaults.standard.object(forKey: "pq.hfUseMirror") as? Bool {
+            self.useMirror = saved
+        } else {
+            // Default to domestic mirror so mainland China 5G/Wi-Fi works without TLS reset
+            self.useMirror = true
+        }
         restorePendingPartialTasks()
     }
 
@@ -254,7 +301,72 @@ final class HFModelDownloader: ObservableObject {
             && FileManager.default.fileExists(atPath: partFileURL(for: file).path)
     }
 
-    // MARK: - Fetch Repo GGUF Files
+    // MARK: - Fetch Repo GGUF Files (with Automatic Mirror Fallback on TLS/Network Error)
+
+    nonisolated private static func isNetworkOrTLSError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == NSURLErrorDomain else { return false }
+        let codes: Set<Int> = [
+            NSURLErrorSecureConnectionFailed,
+            NSURLErrorServerCertificateUntrusted,
+            NSURLErrorServerCertificateHasUnknownRoot,
+            NSURLErrorTimedOut,
+            NSURLErrorCannotFindHost,
+            NSURLErrorCannotConnectToHost,
+            NSURLErrorNetworkConnectionLost,
+            NSURLErrorNotConnectedToInternet,
+        ]
+        return codes.contains(ns.code)
+    }
+
+    nonisolated private static func fetchRepoFiles(
+        host: String,
+        cleanedRepo: String,
+        token: String
+    ) async throws -> [HFRemoteFile] {
+        guard let url = URL(string: "\(host)/api/models/\(cleanedRepo)?blobs=true") else {
+            throw URLError(.badURL)
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 18
+        if !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw NSError(
+                domain: "HF",
+                code: http.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: "拉取仓库失败 (HTTP \(http.statusCode))，请检查仓库名或切换镜像源"]
+            )
+        }
+
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let siblings = obj["siblings"] as? [[String: Any]] else {
+            throw NSError(domain: "HF", code: -1, userInfo: [NSLocalizedDescriptionKey: "未能解析仓库文件列表"])
+        }
+
+        var files: [HFRemoteFile] = []
+        for item in siblings {
+            guard let rfilename = item["rfilename"] as? String,
+                  rfilename.lowercased().hasSuffix(".gguf") else { continue }
+            var sz: Int64 = 0
+            if let direct = item["size"] as? NSNumber {
+                sz = direct.int64Value
+            } else if let lfs = item["lfs"] as? [String: Any], let lfsSize = lfs["size"] as? NSNumber {
+                sz = lfsSize.int64Value
+            }
+            files.append(HFRemoteFile(
+                id: "\(cleanedRepo)::\(rfilename)",
+                repo: cleanedRepo,
+                rfilename: rfilename,
+                sizeBytes: sz
+            ))
+        }
+        files.sort { $0.localFileName.localizedStandardCompare($1.localFileName) == .orderedAscending }
+        return files
+    }
 
     func fetchRepo() {
         let cleanedRepo = repoInput
@@ -264,65 +376,51 @@ final class HFModelDownloader: ObservableObject {
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
         guard cleanedRepo.contains("/") else {
-            fetchError = "请输入标准仓库名，例如 AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF"
+            fetchError = "请输入标准仓库名，例如 nokeepai/Qwen4-35B-A3B-Unbound-GGUF"
             return
         }
 
         isFetchingRepo = true
         fetchError = nil
-        let host = hostBaseURL
+        fetchNotice = nil
+        let primaryUseMirror = useMirror
+        let primaryHost = primaryUseMirror ? "https://hf-mirror.com" : "https://huggingface.co"
+        let fallbackHost = primaryUseMirror ? "https://huggingface.co" : "https://hf-mirror.com"
         let token = hfToken.trimmingCharacters(in: .whitespacesAndNewlines)
 
         Task {
             do {
-                guard let url = URL(string: "\(host)/api/models/\(cleanedRepo)?blobs=true") else {
-                    throw URLError(.badURL)
-                }
-                var req = URLRequest(url: url)
-                req.timeoutInterval = 20
-                if !token.isEmpty {
-                    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                }
-
-                let (data, response) = try await URLSession.shared.data(for: req)
-                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                    throw NSError(
-                        domain: "HF",
-                        code: http.statusCode,
-                        userInfo: [NSLocalizedDescriptionKey: "拉取仓库失败 (HTTP \(http.statusCode))，请检查仓库名或切换镜像源"]
-                    )
-                }
-
-                guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let siblings = obj["siblings"] as? [[String: Any]] else {
-                    throw NSError(domain: "HF", code: -1, userInfo: [NSLocalizedDescriptionKey: "未能解析仓库文件列表"])
-                }
-
-                var files: [HFRemoteFile] = []
-                for item in siblings {
-                    guard let rfilename = item["rfilename"] as? String,
-                          rfilename.lowercased().hasSuffix(".gguf") else { continue }
-                    var sz: Int64 = 0
-                    if let direct = item["size"] as? NSNumber {
-                        sz = direct.int64Value
-                    } else if let lfs = item["lfs"] as? [String: Any], let lfsSize = lfs["size"] as? NSNumber {
-                        sz = lfsSize.int64Value
+                let files: [HFRemoteFile]
+                var usedFallback = false
+                do {
+                    files = try await Self.fetchRepoFiles(host: primaryHost, cleanedRepo: cleanedRepo, token: token)
+                } catch {
+                    if Self.isNetworkOrTLSError(error) {
+                        files = try await Self.fetchRepoFiles(host: fallbackHost, cleanedRepo: cleanedRepo, token: token)
+                        usedFallback = true
+                    } else {
+                        throw error
                     }
-                    files.append(HFRemoteFile(
-                        id: "\(cleanedRepo)::\(rfilename)",
-                        repo: cleanedRepo,
-                        rfilename: rfilename,
-                        sizeBytes: sz
-                    ))
                 }
 
-                files.sort { $0.localFileName.localizedStandardCompare($1.localFileName) == .orderedAscending }
+                if usedFallback {
+                    self.useMirror = !primaryUseMirror
+                }
                 self.groups = Self.groupShards(files)
                 if self.groups.isEmpty {
                     self.fetchError = "该仓库下未找到 .gguf 模型文件"
+                } else {
+                    let hostTag = self.useMirror ? "国内镜像 hf-mirror.com" : "官方源 huggingface.co"
+                    self.fetchNotice = usedFallback
+                        ? "已自动切换至 \(hostTag)，共加载 \(self.groups.count) 组量化版本（向下滑动点「下载」）"
+                        : "已从 \(hostTag) 加载 \(self.groups.count) 组量化版本"
                 }
             } catch {
-                self.fetchError = error.localizedDescription
+                if Self.isNetworkOrTLSError(error) {
+                    self.fetchError = "TLS / 网络连接失败：国内 5G/Wi-Fi 请开启「使用国内镜像 (hf-mirror.com)」；若已开启代理可尝试切换镜像开关后重试。（原始错误：\(error.localizedDescription)）"
+                } else {
+                    self.fetchError = error.localizedDescription
+                }
             }
             self.isFetchingRepo = false
         }
@@ -362,6 +460,7 @@ final class HFModelDownloader: ObservableObject {
         for file in group.files {
             enqueue(file: file)
         }
+        fetchNotice = "已加入下载队列：\(group.title)（\(group.files.count) 个文件，顶部可实时查看进度）"
         pumpNextDownload()
     }
 
@@ -480,7 +579,8 @@ final class HFModelDownloader: ObservableObject {
         activeTaskID = taskID
         updateIdleTimer()
 
-        let host = hostBaseURL
+        let primaryHost = hostBaseURL
+        let fallbackHost = useMirror ? "https://huggingface.co" : "https://hf-mirror.com"
         let token = hfToken.trimmingCharacters(in: .whitespacesAndNewlines)
         let workers = min(max(threadCount, 1), 8)
         let partURL = partFileURL(for: file)
@@ -489,20 +589,39 @@ final class HFModelDownloader: ObservableObject {
 
         activeSwiftTask = Task { [weak self] in
             do {
-                try await Self.runMultithreadedDownload(
-                    file: file,
-                    host: host,
-                    token: token,
-                    workers: workers,
-                    partURL: partURL,
-                    stateURL: stateURL,
-                    finalURL: finalURL
-                ) { [weak self] downloaded, total, speed in
+                let progressBlock: @Sendable (Int64, Int64, Double) -> Void = { [weak self] downloaded, total, speed in
                     Task { @MainActor [weak self] in
                         guard let self, let idx = self.tasks.firstIndex(where: { $0.id == taskID }) else { return }
                         self.tasks[idx].downloadedBytes = downloaded
                         self.tasks[idx].totalBytes = total
                         self.tasks[idx].speedBytesPerSec = speed
+                    }
+                }
+                do {
+                    try await Self.runMultithreadedDownload(
+                        file: file,
+                        host: primaryHost,
+                        token: token,
+                        workers: workers,
+                        partURL: partURL,
+                        stateURL: stateURL,
+                        finalURL: finalURL,
+                        onProgress: progressBlock
+                    )
+                } catch {
+                    if Self.isNetworkOrTLSError(error) {
+                        try await Self.runMultithreadedDownload(
+                            file: file,
+                            host: fallbackHost,
+                            token: token,
+                            workers: workers,
+                            partURL: partURL,
+                            stateURL: stateURL,
+                            finalURL: finalURL,
+                            onProgress: progressBlock
+                        )
+                    } else {
+                        throw error
                     }
                 }
 
