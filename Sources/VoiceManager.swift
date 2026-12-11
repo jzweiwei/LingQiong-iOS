@@ -242,7 +242,9 @@ final class VoiceManager: NSObject, ObservableObject {
             onlineAPIKey: "",
             onlineModel: "",
             onlineVoice: "",
-            onlineSpeed: 1.0
+            onlineSpeed: 1.0,
+            onlineProtocol: .auto,
+            onlineStyleInstruction: ""
         )
         beginAssistantSpeechStream(config: cfg)
         feedAssistantToken("你好，这是苹果系统自带离线语音试听。")
