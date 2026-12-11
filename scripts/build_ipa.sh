@@ -27,7 +27,9 @@ mkdir -p "$STAGE/Payload"
 cp -R "$APP" "$STAGE/Payload/PocketQwen4.app"
 
 echo "==> Embedding increased-memory-limit entitlement (ad-hoc pre-sign)..."
-codesign --force --sign - "$STAGE/Payload/PocketQwen4.app/Frameworks/PocketQwenNative.framework"
+for fw in "$STAGE/Payload/PocketQwen4.app/Frameworks/"*.framework; do
+  [ -d "$fw" ] && codesign --force --sign - "$fw"
+done
 codesign --force --sign - --entitlements "$ROOT/PocketQwen4.entitlements" "$STAGE/Payload/PocketQwen4.app"
 
 echo "==> Packaging IPA -> $OUT_IPA"

@@ -18,6 +18,8 @@ struct TTSConfig: Sendable {
     let provider: VoiceTTSProvider
     let offlineVoiceIdentifier: String
     let offlineRate: Float
+    let kokoroSpeakerID: Int
+    let kokoroSpeed: Float
     let autoFallbackOffline: Bool
     let onlineBaseURL: String
     let onlineAPIKey: String
@@ -26,7 +28,7 @@ struct TTSConfig: Sendable {
     let onlineSpeed: Double
 }
 
-/// On-device offline speech recognition + hybrid online/offline streaming TTS.
+/// On-device offline speech recognition + 3-engine streaming TTS (Kokoro Neural / Online Compatible / System Offline).
 @MainActor
 final class VoiceManager: NSObject, ObservableObject {
     @Published var isListening = false
@@ -34,6 +36,8 @@ final class VoiceManager: NSObject, ObservableObject {
     @Published var liveTranscript = ""
     @Published var voiceError: String?
     @Published var activeTTSBadge: String = ""
+
+    weak var kokoroManager: KokoroTTSManager?
 
     var onTranscriptFinalized: ((String) -> Void)?
     var onFinishedSpeakingAll: (() -> Void)?
@@ -48,12 +52,14 @@ final class VoiceManager: NSObject, ObservableObject {
 
     private var sentenceBuffer = ""
     private var insideThinkBlock = false
-    private var pendingUtterances = 0
+    private var pendingSystemUtterances = 0
     private var streamFinished = true
     private var activeConfig = TTSConfig(
         provider: .offlineSystem,
         offlineVoiceIdentifier: "",
         offlineRate: 0.52,
+        kokoroSpeakerID: 3,
+        kokoroSpeed: 1.05,
         autoFallbackOffline: true,
         onlineBaseURL: "",
         onlineAPIKey: "",
@@ -61,11 +67,11 @@ final class VoiceManager: NSObject, ObservableObject {
         onlineVoice: "nova",
         onlineSpeed: 1.0
     )
-    private var fellBackToOfflineThisTurn = false
+    private var fellBackThisTurn = false
     private var speechGenerationID = 0
 
-    // Ordered queue for online TTS sentences so synthesis runs concurrently while playback stays strictly in order.
-    private final class OnlineSlot {
+    // Ordered FIFO audio queue shared by Online TTS (MP3) and Kokoro Neural TTS (WAV).
+    private final class AudioSlot {
         let sentence: String
         var audioData: Data?
         var failed = false
@@ -77,8 +83,8 @@ final class VoiceManager: NSObject, ObservableObject {
         }
     }
 
-    private var onlineQueue: [OnlineSlot] = []
-    private var playingOnlineSlot = false
+    private var audioQueue: [AudioSlot] = []
+    private var playingAudioSlot = false
 
     private var silenceTimer: Timer?
     private var didHearSpeech = false
@@ -89,7 +95,7 @@ final class VoiceManager: NSObject, ObservableObject {
         synthesizer.delegate = self
     }
 
-    // MARK: - Voice Discovery & Preview
+    // MARK: - Voice Discovery & Dedicated Per-Engine Previews
 
     static func availableOfflineVoices() -> [OfflineVoiceOption] {
         let priorityLangs = ["zh", "en", "ja"]
@@ -135,21 +141,13 @@ final class VoiceManager: NSObject, ObservableObject {
             .map(\.2)
     }
 
-    func previewVoice(settings: AppSettings) {
-        let sample = settings.voiceLocale.hasPrefix("en")
-            ? "Hello! I am Aether, running on your iPhone."
-            : "你好，我是灵穹，很高兴为你服务。"
-        let cfg = makeConfig(from: settings)
-        beginAssistantSpeechStream(config: cfg)
-        feedAssistantToken(sample)
-        finishAssistantSpeechStream()
-    }
-
     func makeConfig(from settings: AppSettings) -> TTSConfig {
         TTSConfig(
             provider: settings.ttsProvider,
             offlineVoiceIdentifier: settings.offlineVoiceIdentifier,
             offlineRate: settings.voiceRate,
+            kokoroSpeakerID: settings.kokoroSpeakerID,
+            kokoroSpeed: settings.kokoroSpeed,
             autoFallbackOffline: settings.ttsAutoFallbackOffline,
             onlineBaseURL: settings.effectiveTTSBaseURL,
             onlineAPIKey: settings.effectiveTTSAPIKey,
@@ -157,6 +155,88 @@ final class VoiceManager: NSObject, ObservableObject {
             onlineVoice: settings.ttsVoiceName,
             onlineSpeed: settings.ttsOnlineSpeed
         )
+    }
+
+    /// Strict direct online TTS preview (never silently falls back, returns exact success/error note).
+    func previewOnlineTTS(
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        voice: String,
+        speed: Double
+    ) async -> String {
+        stopSpeaking()
+        configurePlaybackSession()
+        let sample = "你好，这是灵穹的在线兼容语音试听测试。"
+        do {
+            let data = try await OpenAIClient.synthesizeSpeech(
+                baseURL: baseURL,
+                apiKey: apiKey,
+                model: model,
+                voice: voice,
+                input: sample,
+                speed: speed
+            )
+            let player = try AVAudioPlayer(data: data)
+            player.delegate = self
+            player.prepareToPlay()
+            self.audioPlayer = player
+            self.playingAudioSlot = true
+            self.isSpeaking = true
+            self.activeTTSBadge = "在线试听"
+            player.play()
+            return "✅ 在线 TTS 试听播放中（音色: \(voice.isEmpty ? "默认" : voice)）"
+        } catch {
+            return "❌ 在线试听失败: \(error.localizedDescription)"
+        }
+    }
+
+    /// Direct offline Kokoro v1.1 neural TTS preview.
+    func previewKokoroTTS(speakerID: Int, speed: Float) async -> String {
+        stopSpeaking()
+        guard let kokoro = kokoroManager, kokoro.isInstalled else {
+            return "❌ 请先点击上方下载 Kokoro v1.1 中文语音包 (~176 MB)"
+        }
+        configurePlaybackSession()
+        let sample = speakerID <= 2
+            ? "Hello! This is LingQiong speaking completely offline with Kokoro."
+            : "你好，我是灵穹离线神经语音，飞行模式下也能像真人一样陪你聊天。"
+        do {
+            let start = Date()
+            let wav = try await kokoro.synthesizeWAV(text: sample, speakerID: speakerID, speed: speed)
+            let elapsed = Date().timeIntervalSince(start)
+            let player = try AVAudioPlayer(data: wav)
+            player.delegate = self
+            player.prepareToPlay()
+            self.audioPlayer = player
+            self.playingAudioSlot = true
+            self.isSpeaking = true
+            self.activeTTSBadge = "Kokoro #\(speakerID)"
+            player.play()
+            return String(format: "✅ Kokoro 音色 #%d 试听中（离线合成 %.2fs）", speakerID, elapsed)
+        } catch {
+            return "❌ Kokoro 试听失败: \(error.localizedDescription)"
+        }
+    }
+
+    /// Direct Apple system offline TTS preview.
+    func previewSystemOfflineTTS(voiceID: String, rate: Float) {
+        let cfg = TTSConfig(
+            provider: .offlineSystem,
+            offlineVoiceIdentifier: voiceID,
+            offlineRate: rate,
+            kokoroSpeakerID: 3,
+            kokoroSpeed: 1.0,
+            autoFallbackOffline: true,
+            onlineBaseURL: "",
+            onlineAPIKey: "",
+            onlineModel: "",
+            onlineVoice: "",
+            onlineSpeed: 1.0
+        )
+        beginAssistantSpeechStream(config: cfg)
+        feedAssistantToken("你好，这是苹果系统自带离线语音试听。")
+        finishAssistantSpeechStream()
     }
 
     // MARK: - Nonisolated Objective-C Bridges (Swift 6 safe)
@@ -341,18 +421,31 @@ final class VoiceManager: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Streaming Hybrid TTS
+    // MARK: - Streaming 3-Engine TTS
 
     func beginAssistantSpeechStream(config: TTSConfig) {
         stopSpeaking()
         speechGenerationID += 1
         activeConfig = config
-        fellBackToOfflineThisTurn = false
+        fellBackThisTurn = false
         sentenceBuffer = ""
         insideThinkBlock = false
-        pendingUtterances = 0
+        pendingSystemUtterances = 0
         streamFinished = false
-        activeTTSBadge = config.provider == .onlineOpenAI && !config.onlineAPIKey.isEmpty ? "在线 TTS" : "离线音色"
+
+        switch config.provider {
+        case .localKokoro:
+            if kokoroManager?.isInstalled == true {
+                activeTTSBadge = "Kokoro 离线"
+            } else {
+                activeTTSBadge = "系统离线 (未装 Kokoro)"
+            }
+        case .onlineOpenAI:
+            activeTTSBadge = config.onlineAPIKey.trimmingCharacters(in: .whitespaces).isEmpty ? "离线回落" : "在线 TTS"
+        case .offlineSystem:
+            activeTTSBadge = "系统离线"
+        }
+
         configurePlaybackSession()
     }
 
@@ -371,13 +464,13 @@ final class VoiceManager: NSObject, ObservableObject {
         speechGenerationID += 1
         sentenceBuffer = ""
         insideThinkBlock = false
-        pendingUtterances = 0
+        pendingSystemUtterances = 0
         streamFinished = true
-        playingOnlineSlot = false
-        for slot in onlineQueue {
+        playingAudioSlot = false
+        for slot in audioQueue {
             slot.task?.cancel()
         }
-        onlineQueue.removeAll()
+        audioQueue.removeAll()
         audioPlayer?.stop()
         audioPlayer = nil
         if synthesizer.isSpeaking || synthesizer.isPaused {
@@ -454,22 +547,75 @@ final class VoiceManager: NSObject, ObservableObject {
         let cleaned = sanitizeForSpeech(rawText)
         guard !cleaned.isEmpty else { return }
 
-        let useOnline = activeConfig.provider == .onlineOpenAI
-            && !fellBackToOfflineThisTurn
-            && !activeConfig.onlineAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        switch activeConfig.provider {
+        case .localKokoro:
+            if kokoroManager?.isInstalled == true {
+                enqueueKokoroTTS(cleaned)
+            } else {
+                enqueueSystemOfflineTTS(cleaned)
+            }
 
-        if useOnline {
-            enqueueOnlineTTS(cleaned)
+        case .onlineOpenAI:
+            let hasKey = !activeConfig.onlineAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if !fellBackThisTurn && hasKey {
+                enqueueOnlineTTS(cleaned)
+            } else if activeConfig.autoFallbackOffline {
+                enqueueOfflineFallback(cleaned)
+            }
+
+        case .offlineSystem:
+            enqueueSystemOfflineTTS(cleaned)
+        }
+    }
+
+    private func enqueueOfflineFallback(_ cleaned: String) {
+        if kokoroManager?.isInstalled == true {
+            activeTTSBadge = "Kokoro (离线回落)"
+            enqueueKokoroTTS(cleaned)
         } else {
-            enqueueOfflineTTS(cleaned)
+            activeTTSBadge = "系统离线 (回落)"
+            enqueueSystemOfflineTTS(cleaned)
+        }
+    }
+
+    private func enqueueKokoroTTS(_ text: String) {
+        guard let kokoro = kokoroManager else {
+            enqueueSystemOfflineTTS(text)
+            return
+        }
+        let genID = speechGenerationID
+        let sid = activeConfig.kokoroSpeakerID
+        let spd = activeConfig.kokoroSpeed
+        let slot = AudioSlot(sentence: text)
+        audioQueue.append(slot)
+        isSpeaking = true
+
+        slot.task = Task { [weak self] in
+            do {
+                let wav = try await kokoro.synthesizeWAV(text: text, speakerID: sid, speed: spd)
+                await MainActor.run {
+                    guard let self, self.speechGenerationID == genID else { return }
+                    slot.audioData = wav
+                    slot.ready = true
+                    self.pumpAudioQueue()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self, self.speechGenerationID == genID else { return }
+                    slot.failed = true
+                    slot.ready = true
+                    self.voiceError = "Kokoro 合成出错: \(error.localizedDescription)"
+                    self.pumpAudioQueue()
+                }
+            }
         }
     }
 
     private func enqueueOnlineTTS(_ text: String) {
         let genID = speechGenerationID
         let cfg = activeConfig
-        let slot = OnlineSlot(sentence: text)
-        onlineQueue.append(slot)
+        let slot = AudioSlot(sentence: text)
+        audioQueue.append(slot)
         isSpeaking = true
 
         slot.task = Task { [weak self] in
@@ -486,31 +632,31 @@ final class VoiceManager: NSObject, ObservableObject {
                     guard let self, self.speechGenerationID == genID else { return }
                     slot.audioData = data
                     slot.ready = true
-                    self.pumpOnlineQueue()
+                    self.pumpAudioQueue()
                 }
             } catch {
                 await MainActor.run {
                     guard let self, self.speechGenerationID == genID else { return }
                     slot.failed = true
                     slot.ready = true
-                    self.voiceError = "在线 TTS 不可用，\(cfg.autoFallbackOffline ? "已自动切回离线音色" : error.localizedDescription)"
+                    let fallbackTarget = (self.kokoroManager?.isInstalled == true) ? "Kokoro 离线神经音色" : "系统离线音色"
+                    self.voiceError = "在线 TTS 失败，\(cfg.autoFallbackOffline ? "已自动回落到 \(fallbackTarget)" : error.localizedDescription)"
                     if cfg.autoFallbackOffline {
-                        self.fellBackToOfflineThisTurn = true
-                        self.activeTTSBadge = "离线音色 (已回落)"
+                        self.fellBackThisTurn = true
                     }
-                    self.pumpOnlineQueue()
+                    self.pumpAudioQueue()
                 }
             }
         }
     }
 
-    private func pumpOnlineQueue() {
-        guard !playingOnlineSlot else { return }
-        guard let head = onlineQueue.first, head.ready else {
+    private func pumpAudioQueue() {
+        guard !playingAudioSlot else { return }
+        guard let head = audioQueue.first, head.ready else {
             checkIfAllFinished()
             return
         }
-        onlineQueue.removeFirst()
+        audioQueue.removeFirst()
 
         if let data = head.audioData {
             do {
@@ -518,35 +664,41 @@ final class VoiceManager: NSObject, ObservableObject {
                 player.delegate = self
                 player.prepareToPlay()
                 self.audioPlayer = player
-                self.playingOnlineSlot = true
+                self.playingAudioSlot = true
                 self.isSpeaking = true
                 player.play()
                 return
             } catch {
-                // Fall through to offline fallback if enabled
+                // Fall through to fallback
             }
         }
 
-        if activeConfig.autoFallbackOffline {
-            enqueueOfflineTTS(head.sentence)
+        if activeConfig.provider == .onlineOpenAI && activeConfig.autoFallbackOffline {
+            if kokoroManager?.isInstalled == true {
+                enqueueKokoroTTS(head.sentence)
+            } else {
+                enqueueSystemOfflineTTS(head.sentence)
+            }
+        } else if activeConfig.provider == .localKokoro {
+            enqueueSystemOfflineTTS(head.sentence)
         }
-        pumpOnlineQueue()
+        pumpAudioQueue()
     }
 
-    private func enqueueOfflineTTS(_ cleaned: String) {
+    private func enqueueSystemOfflineTTS(_ cleaned: String) {
         let utterance = AVSpeechUtterance(string: cleaned)
         utterance.rate = min(max(activeConfig.offlineRate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
-        utterance.voice = pickOfflineVoice(for: cleaned)
-        pendingUtterances += 1
+        utterance.voice = pickOfflineSystemVoice(for: cleaned)
+        pendingSystemUtterances += 1
         isSpeaking = true
         synthesizer.speak(utterance)
     }
 
     private func checkIfAllFinished() {
         if streamFinished
-            && onlineQueue.isEmpty
-            && !playingOnlineSlot
-            && pendingUtterances == 0
+            && audioQueue.isEmpty
+            && !playingAudioSlot
+            && pendingSystemUtterances == 0
             && !synthesizer.isSpeaking {
             isSpeaking = false
             onFinishedSpeakingAll?()
@@ -561,7 +713,7 @@ final class VoiceManager: NSObject, ObservableObject {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func pickOfflineVoice(for text: String) -> AVSpeechSynthesisVoice? {
+    private func pickOfflineSystemVoice(for text: String) -> AVSpeechSynthesisVoice? {
         if !activeConfig.offlineVoiceIdentifier.isEmpty,
            let chosen = AVSpeechSynthesisVoice(identifier: activeConfig.offlineVoiceIdentifier) {
             return chosen
@@ -593,7 +745,7 @@ extension VoiceManager: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.pendingUtterances = max(0, self.pendingUtterances - 1)
+            self.pendingSystemUtterances = max(0, self.pendingSystemUtterances - 1)
             self.checkIfAllFinished()
         }
     }
@@ -601,7 +753,7 @@ extension VoiceManager: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.pendingUtterances = 0
+            self.pendingSystemUtterances = 0
             self.checkIfAllFinished()
         }
     }
@@ -611,18 +763,18 @@ extension VoiceManager: AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.playingOnlineSlot = false
+            self.playingAudioSlot = false
             self.audioPlayer = nil
-            self.pumpOnlineQueue()
+            self.pumpAudioQueue()
         }
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.playingOnlineSlot = false
+            self.playingAudioSlot = false
             self.audioPlayer = nil
-            self.pumpOnlineQueue()
+            self.pumpAudioQueue()
         }
     }
 }

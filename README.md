@@ -46,12 +46,13 @@
 * **真正可暂停与杀后台续传**：持久化分片完成记录，网络中断、手动暂停或重开 App 均可从断点无缝继续。
 * **智能分片聚合 + 国内镜像加速**：自动将 `00001-of-00002` 等分片归组一键下载，支持 `huggingface.co` 与 `hf-mirror.com` 镜像一键切换及可选 HF Token，内置热门去审查 Qwen4 仓库快捷列表。
 
-### 3. 离线 / 在线混合语音对话（自由换音色）
+### 3. 三引擎离线 / 在线混合语音对话（内置 Kokoro v1.1 真人离线音色）
 * **离线设备端语音识别**：调用 iOS 本地 `SFSpeechRecognizer`（`requiresOnDeviceRecognition`），支持静默停顿自动发送、免提连续多轮语音对话。
-* **边生成边分句朗读**：自动过滤 `<think>...</think>` 思考过程与 Markdown 符号，按句流式播报。
-* **双引擎自由切换 + 断网自动回落**：
-  * **离线系统音色**：列出本机全部中/英/日男女音色（优先标注苹果官方免费「优质版 / 增强版」人声），支持一键试听；
-  * **在线兼容 TTS API**：标准「端点 → Key → 拉取模型 → 点选自动填入 → 音色名 → 保存」流程，支持任意 OpenAI `/audio/speech` 兼容服务，**断网或报错自动无缝回落至离线音色**。
+* **边生成边分句朗读**：自动过滤 `<think>...</think>` 思考过程与 Markdown 符号，按句流式播报；对话页顶部直接显示当前语音状态胶囊（`Kokoro` / `在线语音` / `系统语音` / `静音`），点一下随时切换。
+* **三档引擎自由切换 + 智能离线回落**：
+  * **离线神经 TTS（Kokoro v1.1 · 推荐）**：集成 `sherpa-onnx v2.0.4`，App 内一键下载 ~176 MB 语音包（支持 `hf-mirror.com`），内置 **103 种中英文真人级音色**，飞行模式下彻底告别苹果机械音；
+  * **在线兼容 TTS API**：标准「端点 → Key → 拉取模型 → 点选自动填入 → 音色名 → 保存 + 独立直连试听」流程，支持任意 OpenAI `/audio/speech` 兼容服务，**断网或报错自动优先回落至 Kokoro 离线神经音色**；
+  * **苹果系统离线音色**：列出本机全部系统音色并支持试听，作为零体积兜底方案。
 
 ### 4. 标准 OpenAI 兼容云端扩展（对话 · 识图 · 生图）
 * 顶部一键在 **「本地离线 Qwen4」** 与 **「云端兼容 API」** 之间切换，支持任意 OpenAI 兼容中转、DeepSeek、硅基流动、OpenRouter 等。
@@ -137,7 +138,8 @@ LingQiong-iOS/
 │   ├── ModelManager.swift              # 本地 Documents 扫描与安全书签零拷贝管理
 │   ├── HFModelDownloader.swift         # 16MB 分块多线程 HTTP Range 断点续传引擎
 │   ├── OpenAIClient.swift              # 标准 OpenAI 兼容对话/识图/生图/TTS 客户端
-│   ├── VoiceManager.swift              # 设备端离线 STT + 混合在线/离线流式 TTS
+│   ├── VoiceManager.swift              # 设备端离线 STT + 三引擎流式 TTS（Kokoro/在线/系统）
+│   ├── KokoroTTSEngine.swift           # sherpa-onnx Kokoro v1.1 离线神经语音下载与合成引擎
 │   ├── ConversationStore.swift         # 本地多会话与媒体持久化 + 相册保存
 │   ├── CameraPicker.swift              # 系统相机拍照桥接
 │   └── AppSettings.swift               # 配置持久化与人设预设

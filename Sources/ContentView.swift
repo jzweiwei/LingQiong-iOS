@@ -8,20 +8,37 @@ struct ContentView: View {
     @StateObject private var chatVM = ChatViewModel()
     @StateObject private var voiceManager = VoiceManager()
     @StateObject private var hfDownloader = HFModelDownloader()
+    @StateObject private var kokoroManager = KokoroTTSManager()
 
     var body: some View {
         TabView {
-            ChatTabView(chatVM: chatVM, modelManager: modelManager, settings: settings, voiceManager: voiceManager)
+            ChatTabView(
+                chatVM: chatVM,
+                modelManager: modelManager,
+                settings: settings,
+                voiceManager: voiceManager,
+                kokoroManager: kokoroManager
+            )
                 .tabItem {
                     Label("对话", systemImage: "sparkles")
                 }
 
-            ModelsTabView(modelManager: modelManager, chatVM: chatVM, settings: settings, hfDownloader: hfDownloader)
+            ModelsTabView(
+                modelManager: modelManager,
+                chatVM: chatVM,
+                settings: settings,
+                hfDownloader: hfDownloader,
+                kokoroManager: kokoroManager
+            )
                 .tabItem {
                     Label("模型", systemImage: "cpu.fill")
                 }
 
-            SettingsTabView(settings: settings, voiceManager: voiceManager)
+            SettingsTabView(
+                settings: settings,
+                voiceManager: voiceManager,
+                kokoroManager: kokoroManager
+            )
                 .tabItem {
                     Label("设置", systemImage: "slider.horizontal.3")
                 }
@@ -29,6 +46,7 @@ struct ContentView: View {
         .tint(AetherTheme.hotPink)
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .onAppear {
+            voiceManager.kokoroManager = kokoroManager
             hfDownloader.onFileFinished = {
                 modelManager.scanDocuments(autoSelectIfEmpty: false)
             }
@@ -43,6 +61,7 @@ private struct ChatTabView: View {
     @ObservedObject var modelManager: ModelManager
     @ObservedObject var settings: AppSettings
     @ObservedObject var voiceManager: VoiceManager
+    @ObservedObject var kokoroManager: KokoroTTSManager
 
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showingCamera = false
@@ -230,41 +249,107 @@ private struct ChatTabView: View {
 
             Spacer()
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button {
                     showingImageGenSheet = true
                 } label: {
                     Image(systemName: "wand.and.stars")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(AetherTheme.lavender)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 34, height: 34)
                         .background(AetherTheme.surface, in: Circle())
                         .overlay(Circle().stroke(AetherTheme.border, lineWidth: 1))
                 }
 
-                Button {
+                // Explicit TTS Engine Indicator & One-Tap Switcher Pill
+                Menu {
                     if voiceManager.isSpeaking {
+                        Button(role: .destructive) {
+                            voiceManager.stopSpeaking()
+                        } label: {
+                            Label("立即停止朗读", systemImage: "speaker.slash.fill")
+                        }
+                        Divider()
+                    }
+
+                    Button {
+                        settings.voiceSpeakReplies = true
+                        settings.ttsProvider = .localKokoro
+                        chatVM.showToast(kokoroManager.isInstalled
+                                         ? "已切换：离线神经 Kokoro (#\(settings.kokoroSpeakerID))"
+                                         : "已选 Kokoro（请到「设置/模型」下载 176 MB 语音包）")
+                    } label: {
+                        Label(
+                            kokoroManager.isInstalled ? "离线神经 Kokoro" : "离线神经 Kokoro（待下载）",
+                            systemImage: (settings.voiceSpeakReplies && settings.ttsProvider == .localKokoro) ? "checkmark.circle.fill" : "waveform.circle"
+                        )
+                    }
+
+                    Button {
+                        settings.voiceSpeakReplies = true
+                        settings.ttsProvider = .onlineOpenAI
+                        chatVM.showToast("已切换：在线兼容 TTS (\(settings.ttsVoiceName))")
+                    } label: {
+                        Label(
+                            "在线兼容 TTS",
+                            systemImage: (settings.voiceSpeakReplies && settings.ttsProvider == .onlineOpenAI) ? "checkmark.circle.fill" : "cloud"
+                        )
+                    }
+
+                    Button {
+                        settings.voiceSpeakReplies = true
+                        settings.ttsProvider = .offlineSystem
+                        chatVM.showToast("已切换：苹果系统离线语音")
+                    } label: {
+                        Label(
+                            "苹果系统离线语音",
+                            systemImage: (settings.voiceSpeakReplies && settings.ttsProvider == .offlineSystem) ? "checkmark.circle.fill" : "iphone"
+                        )
+                    }
+
+                    Divider()
+
+                    Button {
                         voiceManager.stopSpeaking()
-                    } else {
-                        settings.voiceSpeakReplies.toggle()
-                        chatVM.showToast(settings.voiceSpeakReplies ? "已开启语音朗读" : "已关闭语音朗读")
+                        settings.voiceSpeakReplies = false
+                        chatVM.showToast("已静音（关闭自动朗读）")
+                    } label: {
+                        Label(
+                            "静音（关闭朗读）",
+                            systemImage: !settings.voiceSpeakReplies ? "checkmark.circle.fill" : "speaker.slash"
+                        )
                     }
                 } label: {
-                    Image(
-                        systemName: voiceManager.isSpeaking
-                            ? "speaker.wave.3.fill"
-                            : (settings.voiceSpeakReplies ? "speaker.wave.2.fill" : "speaker.slash")
+                    HStack(spacing: 4) {
+                        Image(
+                            systemName: !settings.voiceSpeakReplies
+                                ? "speaker.slash"
+                                : (voiceManager.isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2.fill")
+                        )
+                        .font(.system(size: 11, weight: .bold))
+                        Text(currentTTSPillTitle)
+                            .font(.system(size: 11, weight: .bold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(
+                        !settings.voiceSpeakReplies
+                            ? AetherTheme.textMuted
+                            : (voiceManager.isSpeaking || settings.ttsProvider == .localKokoro ? AetherTheme.hotPink : AetherTheme.cyanGlow)
                     )
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(voiceManager.isSpeaking ? AetherTheme.hotPink : AetherTheme.textPrimary)
-                    .frame(width: 36, height: 36)
-                    .background(AetherTheme.surface, in: Circle())
-                    .overlay(Circle().stroke(AetherTheme.border, lineWidth: 1))
+                    .padding(.horizontal, 10)
+                    .frame(height: 34)
+                    .background(AetherTheme.surface, in: Capsule())
+                    .overlay(Capsule().stroke(AetherTheme.border, lineWidth: 1))
                 }
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    private var currentTTSPillTitle: String {
+        guard settings.voiceSpeakReplies else { return "静音" }
+        return settings.ttsProvider.shortBadge
     }
 
     private var activeModelTitle: String {
@@ -320,8 +405,8 @@ private struct ChatTabView: View {
 
                 Text(
                     settings.backendMode == .local
-                        ? "上下文 \(settings.contextRaw / 1024)K · 语音 \(settings.ttsProvider == .onlineOpenAI ? "在线兼容 TTS" : "离线音色")"
-                        : "云端对话 \(settings.cloudChatModel) · 生图 \(settings.cloudImageModel)"
+                        ? "上下文 \(settings.contextRaw / 1024)K · 语音 \(settings.voiceSpeakReplies ? settings.ttsProvider.label : "静音")"
+                        : "云端对话 \(settings.cloudChatModel) · 语音 \(settings.voiceSpeakReplies ? settings.ttsProvider.shortBadge : "静音")"
                 )
                 .font(.caption2)
                 .foregroundStyle(AetherTheme.textMuted)
@@ -423,7 +508,8 @@ private struct ChatTabView: View {
     }
 
     private var telemetryLine: String {
-        let mem = String(format: "余 %.2f GiB · %@", chatVM.availableMemoryGiB, chatVM.thermalLabel)
+        let ttsTag = settings.voiceSpeakReplies ? settings.ttsProvider.shortBadge : "静音"
+        let mem = String(format: "语音:%@ · 余 %.2f GiB · %@", ttsTag, chatVM.availableMemoryGiB, chatVM.thermalLabel)
         if !chatVM.lastStatsText.isEmpty && !chatVM.isGenerating {
             return "\(chatVM.lastStatsText) · \(mem)"
         }
@@ -814,6 +900,7 @@ private struct ModelsTabView: View {
     @ObservedObject var chatVM: ChatViewModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var hfDownloader: HFModelDownloader
+    @ObservedObject var kokoroManager: KokoroTTSManager
 
     @State private var subTab = 0
     @State private var showingTextPicker = false
@@ -957,6 +1044,55 @@ private struct ModelsTabView: View {
                     Text(modelManager.statusNote)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("离线神经语音包 · Kokoro v1.1 (~176 MB)") {
+                HStack {
+                    Image(systemName: kokoroManager.isInstalled ? "waveform.badge.checkmark" : "waveform.badge.plus")
+                        .foregroundStyle(kokoroManager.isInstalled ? .green : AetherTheme.hotPink)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(kokoroManager.isInstalled ? "Kokoro v1.1 中文神经语音已就绪" : "Kokoro v1.1 中文离线语音（103 真人音色）")
+                            .font(.subheadline.weight(.medium))
+                        Text(kokoroManager.downloadStatus.isEmpty ? "告别苹果机械音，飞行模式完全离线可用" : kokoroManager.downloadStatus)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if kokoroManager.isDownloading {
+                    ProgressView(value: kokoroManager.downloadProgress)
+                        .tint(AetherTheme.hotPink)
+                    Button("取消下载", role: .destructive) {
+                        kokoroManager.cancelDownload()
+                    }
+                    .font(.caption)
+                } else if !kokoroManager.isInstalled {
+                    Toggle("使用国内镜像 (hf-mirror.com)", isOn: $settings.kokoroUseMirror)
+                    Button {
+                        kokoroManager.startDownload(useMirror: settings.kokoroUseMirror)
+                    } label: {
+                        Label("一键下载离线语音包 (~176 MB)", systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(AetherTheme.hotPink)
+                    }
+                } else {
+                    HStack {
+                        Button("启用为当前朗读引擎") {
+                            settings.voiceSpeakReplies = true
+                            settings.ttsProvider = .localKokoro
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(AetherTheme.hotPink)
+                        .font(.caption)
+
+                        Spacer()
+
+                        Button("删除语音包", role: .destructive) {
+                            kokoroManager.deleteModel()
+                        }
+                        .font(.caption)
+                        .buttonStyle(.borderless)
+                    }
                 }
             }
 

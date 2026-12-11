@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0691106EE81EA951BCE050D0 /* KokoroTTSEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8690B7243AC77B5CD6EEC55 /* KokoroTTSEngine.swift */; };
 		3B561AF515C954F214305088 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F1F243FC767444F6C06A65 /* Theme.swift */; };
 		3EDC4CF95AC99CF172B328AB /* PocketQwen4App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */; };
 		4405A029D5CBB36E07A1BBE1 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */; };
@@ -20,6 +21,7 @@
 		CA27D12454B4F2CCCD4679EB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */; };
 		CB048F0FA5B7C15B38E03476 /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78D5795A312B9FED25E76518 /* VoiceManager.swift */; };
 		D0F09747370F080DC21BDFCB /* OpenAIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */; };
+		EB98907D994C16B995E11A0E /* sherpa-onnx in Frameworks */ = {isa = PBXBuildFile; productRef = DF606D52257C73274C49BCC6 /* sherpa-onnx */; };
 		F405FAF03D680FE7F3DE265C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB89CCE64B43F35ABF46D0C /* SettingsView.swift */; };
 		FB8DBE6340D2D136572D4F69 /* ModelManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E47CAADADC3360C0E2385D /* ModelManager.swift */; };
 /* End PBXBuildFile section */
@@ -38,6 +40,7 @@
 		84DDEEEC0B7E6F4D2BCD26B6 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		8B74F95890D83CF3B2FD40ED /* HFDownloaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFDownloaderView.swift; sourceTree = "<group>"; };
 		B388C46C1D2AE3F23751DBF8 /* HFModelDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFModelDownloader.swift; sourceTree = "<group>"; };
+		B8690B7243AC77B5CD6EEC55 /* KokoroTTSEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KokoroTTSEngine.swift; sourceTree = "<group>"; };
 		BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIClient.swift; sourceTree = "<group>"; };
 		D9F3F81D9BB2526A4739C8F6 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
 		F66B71C29AE76161752552C6 /* ConversationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStore.swift; sourceTree = "<group>"; };
@@ -49,6 +52,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B7677EBC2B7B2DEB876B19C1 /* PocketQwen in Frameworks */,
+				EB98907D994C16B995E11A0E /* sherpa-onnx in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -73,6 +77,7 @@
 				F66B71C29AE76161752552C6 /* ConversationStore.swift */,
 				8B74F95890D83CF3B2FD40ED /* HFDownloaderView.swift */,
 				B388C46C1D2AE3F23751DBF8 /* HFModelDownloader.swift */,
+				B8690B7243AC77B5CD6EEC55 /* KokoroTTSEngine.swift */,
 				31E47CAADADC3360C0E2385D /* ModelManager.swift */,
 				BE8DB2880CB992F4BECC0196 /* OpenAIClient.swift */,
 				4F669B5FD461016580B2FD54 /* PocketQwen4App.swift */,
@@ -119,6 +124,7 @@
 			name = PocketQwen4;
 			packageProductDependencies = (
 				0AAF5DED84FB962AAD6E2D26 /* PocketQwen */,
+				DF606D52257C73274C49BCC6 /* sherpa-onnx */,
 			);
 			productName = PocketQwen4;
 			productReference = 7AF485C18031693F7BD5C871 /* PocketQwen4.app */;
@@ -145,6 +151,7 @@
 			mainGroup = CC35EE7100EADA14434C3723;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				290A1354FD2FE74E28F4099B /* XCRemoteSwiftPackageReference "sherpa-onnx" */,
 				487CB6F0CA6DFB1B09EECACC /* XCLocalSwiftPackageReference "Packages/PocketQwen" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -180,6 +187,7 @@
 				71061D7BE682D96EF431F3FE /* ConversationStore.swift in Sources */,
 				484B90990FFE2FF394BE67CC /* HFDownloaderView.swift in Sources */,
 				5FA3232619F9359B886E585B /* HFModelDownloader.swift in Sources */,
+				0691106EE81EA951BCE050D0 /* KokoroTTSEngine.swift in Sources */,
 				FB8DBE6340D2D136572D4F69 /* ModelManager.swift in Sources */,
 				D0F09747370F080DC21BDFCB /* OpenAIClient.swift in Sources */,
 				3EDC4CF95AC99CF172B328AB /* PocketQwen4App.swift in Sources */,
@@ -381,10 +389,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		290A1354FD2FE74E28F4099B /* XCRemoteSwiftPackageReference "sherpa-onnx" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/k2-fsa/sherpa-onnx";
+			requirement = {
+				kind = exactVersion;
+				version = 2.0.4;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		0AAF5DED84FB962AAD6E2D26 /* PocketQwen */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PocketQwen;
+		};
+		DF606D52257C73274C49BCC6 /* sherpa-onnx */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 290A1354FD2FE74E28F4099B /* XCRemoteSwiftPackageReference "sherpa-onnx" */;
+			productName = "sherpa-onnx";
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
