@@ -1,21 +1,89 @@
 import AVFoundation
+import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
-/// Modal sheet for managing offline ZipVoice zero-shot voice clone samples (Import audio/video or Live Record 3-10s + Auto-Transcribe).
+// MARK: - Native UIKit Document Picker (asCopy: true + [.item] so NO file is ever greyed out!)
+
+private struct UniversalFileCopyPicker: UIViewControllerRepresentable {
+    var onPickCopy: (URL, String) -> Void
+    var onError: (String) -> Void
+    var onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPickCopy: onPickCopy, onError: onError, onCancel: onCancel)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        // `asCopy: true` + `[.item]` guarantees iCloud Drive & "On My iPhone" .wav/.m4a/.mp3/.mp4 files
+        // are ALWAYS selectable (never greyed out by open-in-place File Provider restrictions).
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPickCopy: (URL, String) -> Void
+        let onError: (String) -> Void
+        let onCancel: () -> Void
+
+        init(
+            onPickCopy: @escaping (URL, String) -> Void,
+            onError: @escaping (String) -> Void,
+            onCancel: @escaping () -> Void
+        ) {
+            self.onPickCopy = onPickCopy
+            self.onError = onError
+            self.onCancel = onCancel
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else {
+                onCancel()
+                return
+            }
+            // Copy synchronously before iOS cleans up the temporary `asCopy` inbox file
+            let ext = url.pathExtension.isEmpty ? "wav" : url.pathExtension
+            let originalName = url.deletingPathExtension().lastPathComponent
+            let safeTemp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("zv_pick_\(UUID().uuidString).\(ext)")
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                try? FileManager.default.removeItem(at: safeTemp)
+                try FileManager.default.copyItem(at: url, to: safeTemp)
+                onPickCopy(safeTemp, originalName)
+            } catch {
+                onError("读取所选文件失败: \(error.localizedDescription)")
+            }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onCancel()
+        }
+    }
+}
+
+/// Modal sheet for managing offline ZipVoice zero-shot voice clone samples.
 struct ZipVoiceCloneManagerSheet: View {
     @ObservedObject var zipVoiceManager: ZipVoiceTTSManager
     @ObservedObject var settings: AppSettings
     @ObservedObject var voiceManager: VoiceManager
     @Environment(\.dismiss) private var dismiss
 
-    @State private var showingAudioImporter = false
+    @State private var showingFilePicker = false
+    @State private var selectedVideoItem: PhotosPickerItem?
     @State private var isImportingAudio = false
     @State private var editingProfile: ZipVoiceProfile?
     @State private var testingProfileID: UUID?
     @State private var statusBanner = ""
 
-    // Inline pending-sample editor (avoids iOS nested-sheet collision after fileImporter closes!)
+    // Inline pending-sample editor (avoids nested-sheet collision after picker closes)
     @State private var draftAudioURL: URL?
     @State private var draftDuration: Double = 0
     @State private var draftName = ""
@@ -168,19 +236,29 @@ struct ZipVoiceCloneManagerSheet: View {
                     Text("离线克隆引擎状态")
                 }
 
-                // 2. Add New Clone Sample — Separate List rows so taps are NEVER swallowed!
+                // 2. Add New Clone Sample — Separate List rows + native asCopy picker + Photos video extractor
                 Section {
                     Button {
-                        showingAudioImporter = true
+                        showingFilePicker = true
                     } label: {
                         HStack {
-                            Label("从「文件」导入音频 / 视频提取人声", systemImage: "folder.badge.plus")
+                            Label("从「文件 / iCloud 云盘」导入音频或视频", systemImage: "folder.badge.plus")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(AetherTheme.electricViolet)
                             Spacer()
                             if isImportingAudio {
                                 ProgressView().scaleEffect(0.8)
                             }
+                        }
+                    }
+                    .disabled(zipVoiceManager.isRecordingSample || isImportingAudio)
+
+                    PhotosPicker(selection: $selectedVideoItem, matching: .videos) {
+                        HStack {
+                            Label("从「相册」选短视频提取人声", systemImage: "film")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AetherTheme.cyanGlow)
+                            Spacer()
                         }
                     }
                     .disabled(zipVoiceManager.isRecordingSample || isImportingAudio)
@@ -202,9 +280,9 @@ struct ZipVoiceCloneManagerSheet: View {
                     }
                     .disabled(isImportingAudio)
                 } header: {
-                    Text("新增克隆音色（支持 WAV / M4A / MP3 / MP4 等）")
+                    Text("新增克隆音色（WAV / M4A / MP3 / MP4 / MOV）")
                 } footer: {
-                    Text("选择任意音频或短视频后自动提取前 12 秒并转为 24kHz 单声道，同时自动识别文字，随后在顶部点保存即可。")
+                    Text("已使用拷贝读取模式，iCloud 云盘与本机任意 WAV/M4A/MP3 均可直接选中；自动截取前 12 秒并转为 24kHz 单声道。")
                 }
 
                 // 3. Saved Cloned Profiles
@@ -301,12 +379,43 @@ struct ZipVoiceCloneManagerSheet: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .fileImporter(
-                isPresented: $showingAudioImporter,
-                allowedContentTypes: [.audio, .mpeg4Audio, .mp3, .wav, .movie, .mpeg4Movie, .item],
-                allowsMultipleSelection: false
-            ) { result in
-                handleImportedFile(result)
+            .sheet(isPresented: $showingFilePicker) {
+                UniversalFileCopyPicker(
+                    onPickCopy: { localTempFile, baseName in
+                        showingFilePicker = false
+                        processLocalMediaURL(localTempFile, suggestedName: baseName, deleteSourceAfter: true)
+                    },
+                    onError: { err in
+                        showingFilePicker = false
+                        statusBanner = "❌ \(err)"
+                    },
+                    onCancel: {
+                        showingFilePicker = false
+                    }
+                )
+                .ignoresSafeArea()
+            }
+            .onChange(of: selectedVideoItem) { _, newItem in
+                guard let newItem else { return }
+                isImportingAudio = true
+                statusBanner = "正在从相册视频读取音轨..."
+                Task {
+                    defer { selectedVideoItem = nil }
+                    do {
+                        if let data = try await newItem.loadTransferable(type: Data.self), !data.isEmpty {
+                            let tmpMov = FileManager.default.temporaryDirectory
+                                .appendingPathComponent("zv_photo_\(UUID().uuidString).mov")
+                            try data.write(to: tmpMov, options: .atomic)
+                            processLocalMediaURL(tmpMov, suggestedName: "相册视频人声 \(zipVoiceManager.profiles.count + 1)", deleteSourceAfter: true)
+                        } else {
+                            isImportingAudio = false
+                            statusBanner = "❌ 无法读取所选视频数据"
+                        }
+                    } catch {
+                        isImportingAudio = false
+                        statusBanner = "❌ 读取相册视频失败: \(error.localizedDescription)"
+                    }
+                }
             }
             .sheet(item: $editingProfile) { target in
                 ZipVoiceProfileEditorSheet(profile: target) { updated in
@@ -354,47 +463,43 @@ struct ZipVoiceCloneManagerSheet: View {
         }
     }
 
-    private func handleImportedFile(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            isImportingAudio = true
-            statusBanner = "正在解码并转码音频样本..."
-            let baseName = url.deletingPathExtension().lastPathComponent
-            Task {
-                let accessed = url.startAccessingSecurityScopedResource()
-                let tempWAV = ZipVoiceTTSManager.voicesDirectory.appendingPathComponent("imp_tmp_\(UUID().uuidString).wav")
-                do {
-                    let duration = try await ZipVoiceTTSManager.convertTo24kMonoWAV(
-                        from: url,
-                        to: tempWAV,
-                        maxSeconds: 12.0
-                    )
-                    if accessed { url.stopAccessingSecurityScopedResource() }
-                    if let old = draftAudioURL { try? FileManager.default.removeItem(at: old) }
-                    draftAudioURL = tempWAV
-                    draftDuration = duration
-                    draftName = baseName.isEmpty ? "导入克隆音色 \(zipVoiceManager.profiles.count + 1)" : baseName
-                    draftRefText = ""
-                    statusBanner = "✅ 音频已转码就绪，请在顶部确认参考文字并点击「保存为克隆音色」"
-                    isImportingAudio = false
-
-                    let recognized = await zipVoiceManager.autoTranscribeSample(
-                        url: tempWAV,
-                        localeIdentifier: settings.voiceLocale
-                    )
-                    if draftRefText.isEmpty && !recognized.isEmpty {
-                        draftRefText = recognized
-                    }
-                } catch {
-                    if accessed { url.stopAccessingSecurityScopedResource() }
-                    try? FileManager.default.removeItem(at: tempWAV)
-                    isImportingAudio = false
-                    statusBanner = "❌ 导入音频失败: \(error.localizedDescription)"
+    private func processLocalMediaURL(_ sourceURL: URL, suggestedName: String, deleteSourceAfter: Bool) {
+        isImportingAudio = true
+        statusBanner = "正在解码并转码音频样本..."
+        Task {
+            let tempWAV = ZipVoiceTTSManager.voicesDirectory.appendingPathComponent("imp_tmp_\(UUID().uuidString).wav")
+            do {
+                let duration = try await ZipVoiceTTSManager.convertTo24kMonoWAV(
+                    from: sourceURL,
+                    to: tempWAV,
+                    maxSeconds: 12.0
+                )
+                if deleteSourceAfter {
+                    try? FileManager.default.removeItem(at: sourceURL)
                 }
+                if let old = draftAudioURL { try? FileManager.default.removeItem(at: old) }
+                draftAudioURL = tempWAV
+                draftDuration = duration
+                draftName = suggestedName.isEmpty ? "导入克隆音色 \(zipVoiceManager.profiles.count + 1)" : suggestedName
+                draftRefText = ""
+                statusBanner = "✅ 音频已转码就绪，请在顶部确认参考文字并点击「保存为克隆音色」"
+                isImportingAudio = false
+
+                let recognized = await zipVoiceManager.autoTranscribeSample(
+                    url: tempWAV,
+                    localeIdentifier: settings.voiceLocale
+                )
+                if draftRefText.isEmpty && !recognized.isEmpty {
+                    draftRefText = recognized
+                }
+            } catch {
+                if deleteSourceAfter {
+                    try? FileManager.default.removeItem(at: sourceURL)
+                }
+                try? FileManager.default.removeItem(at: tempWAV)
+                isImportingAudio = false
+                statusBanner = "❌ 导入音频失败: \(error.localizedDescription)"
             }
-        case .failure(let error):
-            statusBanner = "❌ 选择文件失败: \(error.localizedDescription)"
         }
     }
 }

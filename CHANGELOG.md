@@ -4,6 +4,15 @@
 
 ---
 
+## [v1.6.2] - 2026-12-11
+
+### 修复与新增
+* **根治 iCloud 云盘与本机 `.wav` 音频灰显无法选中的问题**（`ZipVoiceCloneView.swift`）：
+  * 将 SwiftUI `.fileImporter`（默认 open-in-place 模式，在 iOS 上会因文件提供者权限限制把 iCloud 云盘与本机 `.wav` 置灰）替换为原生 UIKit `UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)` 拷贝模式，确保任意位置的 `.wav / .m4a / .mp3 / .mp4` 均可直接点选并自动下载；
+  * 新增 **「从相册选短视频提取人声」** 入口（`PhotosPicker(matching: .videos)`），支持直接从相册录屏或短视频里提取人声做克隆样本。
+
+---
+
 ## [v1.6.1] - 2026-12-11
 
 ### 修复与精简
