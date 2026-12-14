@@ -4,6 +4,23 @@
 
 ---
 
+## [v1.8.0] - 2026-12-14
+
+### 底层极速推理引擎升级（`PocketQwenNative.framework` 重编）
+* **动态扩大 MoE 专家常驻缓存窗口（`moe_gguf_decode_window`）**：
+  * 突破此前 12 GB iPhone 仅缓存 24 专家/层的保守限制，新增 **「自动均衡 / 省内存 (24) / 均衡加速 (48) / 极速 (72) / 满血实验 (96)」** 档位选择；
+  * 底层自动结合真实模型体积（`stat`）与 `os_proc_available_memory()` 计算安全上限并保留防闪退余量，大幅减少 NVMe 闪存重复读取、提升解码 `tok/s`。
+* **全上下文默认启用 `Flash Attention + Q8_0 KV Cache`**：
+  * 不再仅限 128K 启用，8K / 16K / 32K / 64K 全面支持 Q8_0 KV 量化（KV 内存直接砍半，腾出空间给 MoE 专家缓存）与 Metal Flash Attention。
+* **放开文本 Prefill 批大小 + 启用底层 NVMe 流式加速开关**：
+  * 文本 `n_batch` 由硬编码 `128` 放开至 `256 / 512`（长上下文首字延迟 TTFT 显著降低）；
+  * 将 `llama-moe-slot.cpp` 中的 `LLAMA_MOE_IO_THREADS` 与 `LLAMA_MOE_F_NOCACHE` 改为动态读取，默认启用 **6 线程 NVMe 并发读盘** 与 **`F_NOCACHE=auto` 防 Prefill 缓存污染**，并提供 **异步专家前瞻预读（`LOOKAHEAD_PREFETCH`）** 实验开关。
+* **原生 4 档思考力度 + 实时内存安全仪表盘**：
+  * 接入 Qwen4 原生 4 档 `reasoning_effort`（`关闭 / 轻度 / 深度 / 极限`）；
+  * 模型页新增 3 栏式「物理内存 / App 实占（`phys_footprint`）/ 安全余量（Headroom）」实时仪表盘，聊天遥测条同步展示实占与余量及实际生效的专家缓存窗口。
+
+---
+
 ## [v1.7.1] - 2026-12-11
 
 ### 新增

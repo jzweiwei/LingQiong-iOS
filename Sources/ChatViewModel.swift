@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import PocketQwen
 import UIKit
@@ -49,7 +50,23 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Telemetry
+    // MARK: - Telemetry (Physical RAM / App Footprint / Available Headroom)
+
+    var physicalMemoryGiB: Double {
+        Double(ProcessInfo.processInfo.physicalMemory) / (1024.0 * 1024.0 * 1024.0)
+    }
+
+    var appFootprintGiB: Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size) / 4
+        let kerr: kern_return_t = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), intPtr, &count)
+            }
+        }
+        guard kerr == KERN_SUCCESS else { return 0 }
+        return Double(info.phys_footprint) / (1024.0 * 1024.0 * 1024.0)
+    }
 
     var availableMemoryGiB: Double {
         Double(os_proc_available_memory()) / (1024.0 * 1024.0 * 1024.0)
@@ -656,10 +673,12 @@ final class ChatViewModel: ObservableObject {
 
                 self.isModelLoaded = true
                 let ttft = response.firstTokenSeconds.map { String(format: "TTFT %.2fs · ", $0) } ?? ""
+                let cacheTag = response.expertWindow > 0 ? "缓存 \(response.expertWindow)/层 · " : ""
                 let stats = String(
-                    format: "本地 · %@%.1f tok/s · 上下文 %d",
+                    format: "本地 · %@%.1f tok/s · %@上下文 %d",
                     ttft,
                     response.decodeTokensPerSecond,
+                    cacheTag,
                     response.contextLength
                 )
                 if let idx = self.messages.firstIndex(where: { $0.id == assistantID }) {

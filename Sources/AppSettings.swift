@@ -96,8 +96,33 @@ final class AppSettings: ObservableObject {
     @Published var maxOutputTokens: Int {
         didSet { defaults.set(maxOutputTokens, forKey: "pq.maxOutputTokens") }
     }
-    @Published var thinking: Bool {
-        didSet { defaults.set(thinking, forKey: "pq.thinking") }
+    @Published var reasoningEffortRaw: String {
+        didSet {
+            defaults.set(reasoningEffortRaw, forKey: "pq.reasoningEffort")
+            defaults.set(reasoningEffortRaw != QwenReasoningEffort.off.rawValue, forKey: "pq.thinking")
+        }
+    }
+    var reasoningEffort: QwenReasoningEffort {
+        get { QwenReasoningEffort(rawValue: reasoningEffortRaw) ?? .off }
+        set { reasoningEffortRaw = newValue.rawValue }
+    }
+    @Published var expertCacheWindow: Int {
+        didSet { defaults.set(expertCacheWindow, forKey: "pq.expertCacheWindow") }
+    }
+    @Published var q8KVCache: Bool {
+        didSet { defaults.set(q8KVCache, forKey: "pq.q8KVCache") }
+    }
+    @Published var prefillBatchSize: Int {
+        didSet { defaults.set(prefillBatchSize, forKey: "pq.prefillBatchSize") }
+    }
+    @Published var ssdIoThreads: Int {
+        didSet { defaults.set(ssdIoThreads, forKey: "pq.ssdIoThreads") }
+    }
+    @Published var smartNoCache: Bool {
+        didSet { defaults.set(smartNoCache, forKey: "pq.smartNoCache") }
+    }
+    @Published var lookaheadPrefetch: Bool {
+        didSet { defaults.set(lookaheadPrefetch, forKey: "pq.lookaheadPrefetch") }
     }
     @Published var temperature: Double {
         didSet { defaults.set(temperature, forKey: "pq.temperature") }
@@ -205,6 +230,26 @@ final class AppSettings: ObservableObject {
         ("128K (实验 8-bit KV)", .tokens128K),
     ]
 
+    static let expertCacheChoices: [(String, Int)] = [
+        ("自动均衡 (推荐 · 按内存安全封顶)", 0),
+        ("省内存稳妥 (24 专家/层)", 24),
+        ("均衡加速 (48 专家/层)", 48),
+        ("极速模式 (72 专家/层 · 12GB)", 72),
+        ("满血实验 (96 专家/层 · 仅轻量量化)", 96),
+    ]
+
+    static let prefillBatchChoices: [(String, Int)] = [
+        ("128 (省内存)", 128),
+        ("256 (推荐提速)", 256),
+        ("512 (长文本极速)", 512),
+    ]
+
+    static let ssdIoThreadChoices: [(String, Int)] = [
+        ("4 线程 (默认)", 4),
+        ("6 线程 (推荐)", 6),
+        ("8 线程 (高并发)", 8),
+    ]
+
     static let imageSizeChoices: [(String, QwenImageSize)] = [
         ("256 px (最快)", .px256),
         ("384 px (默认)", .px384),
@@ -250,7 +295,19 @@ final class AppSettings: ObservableObject {
         self.systemPrompt = d.string(forKey: "pq.systemPrompt") ?? ""
         self.contextRaw = d.object(forKey: "pq.contextRaw") as? Int ?? QwenContext.tokens8K.rawValue
         self.maxOutputTokens = d.object(forKey: "pq.maxOutputTokens") as? Int ?? 1024
-        self.thinking = d.object(forKey: "pq.thinking") as? Bool ?? false
+        if let savedEffort = d.string(forKey: "pq.reasoningEffort"),
+           QwenReasoningEffort(rawValue: savedEffort) != nil {
+            self.reasoningEffortRaw = savedEffort
+        } else {
+            let legacyThinking = d.object(forKey: "pq.thinking") as? Bool ?? false
+            self.reasoningEffortRaw = legacyThinking ? QwenReasoningEffort.low.rawValue : QwenReasoningEffort.off.rawValue
+        }
+        self.expertCacheWindow = d.object(forKey: "pq.expertCacheWindow") as? Int ?? 0
+        self.q8KVCache = d.object(forKey: "pq.q8KVCache") as? Bool ?? true
+        self.prefillBatchSize = d.object(forKey: "pq.prefillBatchSize") as? Int ?? 256
+        self.ssdIoThreads = d.object(forKey: "pq.ssdIoThreads") as? Int ?? 6
+        self.smartNoCache = d.object(forKey: "pq.smartNoCache") as? Bool ?? true
+        self.lookaheadPrefetch = d.object(forKey: "pq.lookaheadPrefetch") as? Bool ?? false
         self.temperature = d.object(forKey: "pq.temperature") as? Double ?? 0.7
         self.topP = d.object(forKey: "pq.topP") as? Double ?? 0.9
         self.topK = d.object(forKey: "pq.topK") as? Int ?? 40
@@ -288,7 +345,14 @@ final class AppSettings: ObservableObject {
             context: QwenContext(rawValue: contextRaw) ?? .tokens8K,
             maxOutputTokens: min(max(maxOutputTokens, 16), 2048),
             imageSize: QwenImageSize(rawValue: imageSizeRaw) ?? .px384,
-            thinking: thinking,
+            thinking: reasoningEffort != .off,
+            reasoningEffort: reasoningEffort,
+            expertCacheWindow: expertCacheWindow,
+            q8KVCache: q8KVCache,
+            prefillBatchSize: prefillBatchSize,
+            ssdIoThreads: ssdIoThreads,
+            smartNoCache: smartNoCache,
+            lookaheadPrefetch: lookaheadPrefetch,
             temperature: temperature,
             topP: topP,
             topK: topK,
@@ -302,7 +366,13 @@ final class AppSettings: ObservableObject {
         systemPrompt = ""
         contextRaw = QwenContext.tokens8K.rawValue
         maxOutputTokens = 1024
-        thinking = false
+        reasoningEffortRaw = QwenReasoningEffort.off.rawValue
+        expertCacheWindow = 0
+        q8KVCache = true
+        prefillBatchSize = 256
+        ssdIoThreads = 6
+        smartNoCache = true
+        lookaheadPrefetch = false
         temperature = 0.7
         topP = 0.9
         topK = 40

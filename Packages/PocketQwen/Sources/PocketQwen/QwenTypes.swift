@@ -63,12 +63,36 @@ public enum QwenImageSize: Int, Sendable {
     case px768 = 768
 }
 
+public enum QwenReasoningEffort: String, CaseIterable, Identifiable, Sendable {
+    case off = "off"
+    case low = "low"
+    case high = "high"
+    case xhigh = "xhigh"
+
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .off: return "关闭"
+        case .low: return "轻度"
+        case .high: return "深度"
+        case .xhigh: return "极限"
+        }
+    }
+}
+
 /// Generation settings. Image size is the photo's maximum edge in pixels.
 public struct QwenOptions: Sendable {
     public var context: QwenContext
     public var maxOutputTokens: Int
     public var imageSize: QwenImageSize
     public var thinking: Bool
+    public var reasoningEffort: QwenReasoningEffort
+    public var expertCacheWindow: Int
+    public var q8KVCache: Bool
+    public var prefillBatchSize: Int
+    public var ssdIoThreads: Int
+    public var smartNoCache: Bool
+    public var lookaheadPrefetch: Bool
     public var temperature: Double
     public var topP: Double
     public var topK: Int
@@ -81,6 +105,13 @@ public struct QwenOptions: Sendable {
         maxOutputTokens: Int = 256,
         imageSize: QwenImageSize = .px384,
         thinking: Bool = false,
+        reasoningEffort: QwenReasoningEffort? = nil,
+        expertCacheWindow: Int = 0,
+        q8KVCache: Bool = true,
+        prefillBatchSize: Int = 256,
+        ssdIoThreads: Int = 6,
+        smartNoCache: Bool = true,
+        lookaheadPrefetch: Bool = false,
         temperature: Double = 0.7,
         topP: Double = 0.9,
         topK: Int = 40,
@@ -91,7 +122,15 @@ public struct QwenOptions: Sendable {
         self.context = context
         self.maxOutputTokens = maxOutputTokens
         self.imageSize = imageSize
-        self.thinking = thinking
+        let resolvedEffort = reasoningEffort ?? (thinking ? .low : .off)
+        self.reasoningEffort = resolvedEffort
+        self.thinking = resolvedEffort != .off
+        self.expertCacheWindow = expertCacheWindow
+        self.q8KVCache = q8KVCache
+        self.prefillBatchSize = prefillBatchSize
+        self.ssdIoThreads = ssdIoThreads
+        self.smartNoCache = smartNoCache
+        self.lookaheadPrefetch = lookaheadPrefetch
         self.temperature = temperature
         self.topP = topP
         self.topK = topK
@@ -122,6 +161,8 @@ public struct QwenResponse: Sendable {
     public let prefillSeconds: Double
     public let firstTokenSeconds: Double?
     public let decodeSeconds: Double
+    public let expertWindow: Int
+    public let batchSize: Int
     public let reachedOutputLimit: Bool
 
     public var decodeTokensPerSecond: Double {
@@ -147,6 +188,8 @@ public struct QwenResponse: Sendable {
         self.prefillSeconds = prefillMs / 1000
         self.firstTokenSeconds = firstTokenMs > 0 ? firstTokenMs / 1000 : nil
         self.decodeSeconds = decodeMs / 1000
+        self.expertWindow = (metrics["expertWindow"] as? Int) ?? 0
+        self.batchSize = (metrics["batchSize"] as? Int) ?? 0
         self.reachedOutputLimit = reachedOutputLimit
     }
 }

@@ -662,7 +662,13 @@ private struct ChatTabView: View {
 
     private var telemetryLine: String {
         let ttsTag = settings.voiceSpeakReplies ? settings.ttsProvider.shortBadge : "静音"
-        let mem = String(format: "语音:%@ · 余 %.2f GiB · %@", ttsTag, chatVM.availableMemoryGiB, chatVM.thermalLabel)
+        let mem = String(
+            format: "语音:%@ · 占%.1fG/余%.1fG · %@",
+            ttsTag,
+            chatVM.appFootprintGiB,
+            chatVM.availableMemoryGiB,
+            chatVM.thermalLabel
+        )
         if !chatVM.lastStatsText.isEmpty && !chatVM.isGenerating {
             return "\(chatVM.lastStatsText) · \(mem)"
         }
@@ -1372,6 +1378,30 @@ private struct ModelsTabView: View {
                 }
             }
 
+            // 1.5 Compact Live Device Memory Dashboard
+            Section("实时内存安全仪表盘") {
+                HStack(spacing: 0) {
+                    memoryMetricCell(
+                        title: "物理内存",
+                        value: String(format: "%.1f GB", chatVM.physicalMemoryGiB),
+                        color: AetherTheme.textPrimary
+                    )
+                    Divider().frame(height: 28)
+                    memoryMetricCell(
+                        title: "App 实占",
+                        value: String(format: "%.2f GB", chatVM.appFootprintGiB),
+                        color: chatVM.appFootprintGiB > 4.8 ? .orange : AetherTheme.lavender
+                    )
+                    Divider().frame(height: 28)
+                    memoryMetricCell(
+                        title: "安全余量",
+                        value: String(format: "%.2f GB", chatVM.availableMemoryGiB),
+                        color: chatVM.availableMemoryGiB < 1.0 ? .red : (chatVM.availableMemoryGiB < 1.6 ? .orange : .green)
+                    )
+                }
+                .padding(.vertical, 2)
+            }
+
             // 2. Folded Import & Local Documents File Manager
             Section {
                 DisclosureGroup(isExpanded: $expandImportAndFiles) {
@@ -1474,5 +1504,17 @@ private struct ModelsTabView: View {
                 modelManager.importVisionProjector(url: first)
             }
         }
+    }
+
+    private func memoryMetricCell(title: String, value: String, color: Color) -> some View {
+        VStack(spacing: 3) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.subheadline.monospaced().weight(.bold))
+                .foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity)
     }
 }

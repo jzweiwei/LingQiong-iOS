@@ -1,3 +1,4 @@
+import PocketQwen
 import SwiftUI
 
 /// Searchable modal picker that immediately fills the target model name on tap.
@@ -126,6 +127,7 @@ struct SettingsTabView: View {
     @ObservedObject var tavernStore: TavernStore
 
     // Progressive-disclosure folding states (keep first screen clean & airy)
+    @State private var expandLocalTurbo = false
     @State private var expandLocalAdvanced = false
     @State private var expandCloudAdvanced = false
     @State private var expandTTSDetail = false
@@ -361,7 +363,28 @@ struct SettingsTabView: View {
 
     private var localInferenceSection: some View {
         Section("本地离线 Qwen4 参数") {
-            Toggle("思考模式 (Thinking)", isOn: $settings.thinking)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("思考力度 (Reasoning Effort)")
+                        .font(.subheadline)
+                    Spacer()
+                    Text(settings.reasoningEffort.label)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AetherTheme.lavender)
+                }
+                Picker("思考力度", selection: $settings.reasoningEffortRaw) {
+                    ForEach(QwenReasoningEffort.allCases) { level in
+                        Text(level.label).tag(level.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            Picker("专家缓存档位", selection: $settings.expertCacheWindow) {
+                ForEach(AppSettings.expertCacheChoices, id: \.1) { title, win in
+                    Text(title).tag(win)
+                }
+            }
 
             Picker("上下文长度", selection: $settings.contextRaw) {
                 ForEach(AppSettings.contextChoices, id: \.1.rawValue) { title, ctx in
@@ -370,6 +393,39 @@ struct SettingsTabView: View {
             }
 
             Stepper("最大输出: \(settings.maxOutputTokens) tokens", value: $settings.maxOutputTokens, in: 64...2048, step: 128)
+
+            DisclosureGroup(isExpanded: $expandLocalTurbo) {
+                Toggle("Q8 KV Cache + Flash Attention（省一半内存）", isOn: $settings.q8KVCache)
+
+                Picker("Prefill 批大小（首字提速）", selection: $settings.prefillBatchSize) {
+                    ForEach(AppSettings.prefillBatchChoices, id: \.1) { title, val in
+                        Text(title).tag(val)
+                    }
+                }
+
+                Picker("NVMe 并发读盘线程", selection: $settings.ssdIoThreads) {
+                    ForEach(AppSettings.ssdIoThreadChoices, id: \.1) { title, val in
+                        Text(title).tag(val)
+                    }
+                }
+
+                Toggle("智能防缓存污染 (F_NOCACHE=auto)", isOn: $settings.smartNoCache)
+
+                Toggle("异步专家前瞻预读（实验项）", isOn: $settings.lookaheadPrefetch)
+
+                Text("注：修改缓存档位、Q8 KV 或前瞻预读后，下一条对话会自动按新配置重新加载生效；内存不足时引擎会自动安全封顶，防止闪退。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } label: {
+                HStack {
+                    Text("极速引擎与底层 I/O 优化")
+                        .font(.subheadline)
+                    Spacer()
+                    Text("\(settings.q8KVCache ? "Q8 KV" : "FP16") · B\(settings.prefillBatchSize) · \(settings.ssdIoThreads)T")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(AetherTheme.hotPink)
+                }
+            }
 
             DisclosureGroup(isExpanded: $expandLocalAdvanced) {
                 Picker("本地视觉分辨率", selection: $settings.imageSizeRaw) {
